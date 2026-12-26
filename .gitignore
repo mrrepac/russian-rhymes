@@ -3,6 +3,7 @@ dict/
 dict-release/
 tests/*
 !tests/wiki.mjs
+!tests/multi.mjs
 !tests/build.mjs
 !tests/entry.ts
 !tests/harness.mjs

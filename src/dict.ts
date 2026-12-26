@@ -1,3 +1,4 @@
+import { indexPhrases, type PhraseIndex } from "./multi";
 import type { Article, Reading } from "./wiki";
 import { installedVersion, installUpdate, planUpdate } from "./dictUpdates";
 import type { UpdatePlan } from "./dictUpdates";
@@ -249,6 +250,10 @@ const RhymeDict = class {
   defs: TextIndex | null;
   lemmas: TextIndex | null;
   phrasesIdx: TextIndex | null;
+  private phraseIndex: Promise<PhraseIndex> | null = null;
+  multiIndex() {
+    return this.phraseIndex ?? (this.phraseIndex = indexPhrases(this));
+  }
   sentiment: TextIndex | null;
   semantics: TextIndex | null;
   translations: TextIndex | null;
@@ -685,6 +690,9 @@ const RhymeDict = class {
       this.status = "missing";
       return;
     }
+    this.phraseIndex = null;
+    this.phrasesIdx = null;
+    this.idioms = null;
     this.words = buildIndex(wordsRaw);
     this.rhymes = buildIndex(rhymesRaw);
     this.rhymeCodes = null;

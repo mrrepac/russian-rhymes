@@ -146,6 +146,12 @@
   letter-spacing: 0.02em;
 }
 
+.rr-token {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .rr-vowel {
   cursor: pointer;
   /* постоянный слабый пунктир — намёк, что по гласной можно кликнуть (перенос ударения) */

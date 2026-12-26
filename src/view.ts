@@ -1,3 +1,4 @@
+import { parseQuery, readPhrase, findPhrases, type Part } from "./multi";
 import { grammarFields, validGrammar, selectReading, type Reading } from "./wiki";
 import { ItemView, Menu, Notice, Platform, setIcon } from "obsidian";
 import type { Editor, WorkspaceLeaf } from "obsidian";
@@ -7,7 +8,7 @@ import type { RhymeDict } from "./dict";
 import type { RhymesSettings } from "./main";
 import { t } from "./i18n";
 
-type TabId = "rhymes" | "meaning" | "assoc" | "gen";
+type TabId = "multi" | "rhymes" | "meaning" | "assoc" | "gen";
 type SoundKind = "all" | "exact" | "near" | "compound" | "conson" | "asson" | "allit";
 /** Готовые подписи для чипов одной отрисовки — см. chipLabels(). */
 interface ChipLabels {
@@ -44,11 +45,6 @@ interface HostPlugin {
 
 const VIEW_TYPE_RHYMES = "russian-rhymes-view";
 const stripStress = (s: string) => s.replace(/́/g, "");
-const queryWord = (raw: string) => {
-  const words = raw.toLowerCase().replace(/[’‘]/g, "'")
-    .match(/[a-z]+(?:['-][a-z]+)*|[а-яё]+(?:-[а-яё]+)*/g);
-  return words && words.length > 0 ? words[words.length - 1] : null;
-};
 const isEnglishWord = (word: string) => /^[a-z]+(?:['-][a-z]+)*$/.test(word);
 const POS_LABEL = (): Record<string, string> => ({
   n: t("posN"),
@@ -213,6 +209,8 @@ function optLabel<V>(opts: [V, string][], value: V) {
 const RhymesView = class extends ItemView {
   plugin: HostPlugin;
   word: string;
+  query = ""; // полное выделение; словарные разделы по-прежнему работают с последним словом
+  parts: Part[] = [];
   variants: StressVariant[];
   stress: number | null; // индекс ударной гласной (словарный или ручной)
   all: RhymeEntry[];
@@ -466,6 +464,9 @@ const RhymesView = class extends ItemView {
   /** Очистить поиск: пустое слово, сброс истории, фокус в поле. */
   clearSearch() {
     this.inputEl.value = "";
+    this.loadSeq++;
+    this.query = "";
+    this.parts = [];
     this.word = "";
     this.navStack = [];
     this.navPos = -1;
@@ -500,23 +501,26 @@ const RhymesView = class extends ItemView {
   /** Точка входа: показать слово (из двойного Ctrl+C, меню, команды, инпута или двойного клика по чипу). */
   async showWord(raw: string, targetTab?: TabId) {
     let _a, _b;
-    const query = queryWord(raw);
+    const query = parseQuery(raw);
     if (!query)
       return;
     if (targetTab)
       this.tab = targetTab;
-    this.word = query;
+    this.query = query;
+    this.word = stripStress(query.split(" ").pop());
+    this.parts = [];
+    if (query.includes(" ")) this.tab = "multi";
     this.partnerNote = this.nextPartnerNote;
     this.nextPartnerNote = "";
-    this.inputEl.value = this.word;
+    this.inputEl.value = this.query;
     this.updateClear();
-    if (!this.navigating && this.navStack[this.navPos] !== this.word) {
+    if (!this.navigating && this.navStack[this.navPos] !== this.query) {
       this.navStack = this.navStack.slice(0, this.navPos + 1);
-      this.navStack.push(this.word);
+      this.navStack.push(this.query);
       this.navPos = this.navStack.length - 1;
     }
     // \u043F\u0430\u0441\u0445\u0430\u043B\u043A\u0430 \u0436\u0438\u0432\u0451\u0442 \u0434\u043E \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0430: \u0432 data.json \u043D\u0435 \u043F\u0438\u0448\u0435\u043C, \u0441\u043B\u043E\u0432\u043E \u0432\u0432\u043E\u0434\u044F\u0442 \u0437\u0430\u043D\u043E\u0432\u043E
-    if (this.word === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B")
+    if (this.query === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B")
       this.plugin.genUnlocked = true;
     this.soundKind = this.soundKindPref;
     this.shown = PAGE;
@@ -549,12 +553,12 @@ const RhymesView = class extends ItemView {
       return;
     }
     this.translations = null;
-    const yo = dict.normalizeYo(this.word);
-    if (yo !== this.word) {
-      if (this.navStack[this.navPos] === this.word)
-        this.navStack[this.navPos] = yo;
-      this.word = yo;
-      this.inputEl.value = yo;
+    this.parts = readPhrase(dict, query, w => this.plugin.getUserStress(w));
+    this.word = this.parts[this.parts.length - 1].word;
+    if (this.parts.length === 1) {
+      if (this.navStack[this.navPos] === query) this.navStack[this.navPos] = this.word;
+      this.query = this.word;
+      this.inputEl.value = this.word;
     }
     const variants = dict.lookup(this.word);
     this.variants = variants != null ? variants : [];
@@ -569,6 +573,7 @@ const RhymesView = class extends ItemView {
         }
       }
     }
+    if (this.parts.length === 1) this.parts[0].stress = this.stress;
     this.localSyns = dict.localSynDicts(this.word);
     this.associations = dict.associationsFor(this.word);
     this.metagrams = dict.metagramsFor(this.word);
@@ -589,7 +594,7 @@ const RhymesView = class extends ItemView {
     this.applyReading();
     this.loadRhymes();
     this.ensureValidTab();
-    if (this.word === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B") {
+    if (this.query === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B") {
       this.tab = "gen";
       this.genWords = [];
     } else if (this.tab === "gen") {
@@ -809,10 +814,10 @@ const RhymesView = class extends ItemView {
       return;
     if (activeDocument.activeElement === this.inputEl)
       return;
-    const word = dict.normalizeYo(raw);
-    if (word === this.word)
+    const word = raw.includes(" ") ? raw : dict.normalizeYo(raw);
+    if (word === this.query)
       return;
-    if (!dict.lookup(word))
+    if (!word.includes(" ") && !dict.lookup(word))
       return;
     this.navStack = [];
     this.navPos = -1;
@@ -822,7 +827,7 @@ const RhymesView = class extends ItemView {
   /** Перезапросить данные текущего слова (после подключения личного словаря). */
   refresh() {
     if (this.word)
-      void this.showWord(this.word);
+      void this.showWord(this.query || this.word);
   }
   /** Непустые разделы в визуальном порядке — для кнопок и циклической навигации. */
   availableTabs() {
@@ -841,6 +846,7 @@ const RhymesView = class extends ItemView {
     const hasSem = this.relations.size > 0 || this.localSyns.length > 0 || this.synonyms && this.synonyms.groups.length > 0 || this.antonyms && this.antonyms.groups.length > 0 || this.hypernyms && this.hypernyms.groups.length > 0 || this.hyponyms && this.hyponyms.groups.length > 0 || this.related && this.related.groups.length > 0 || this.idioms && this.idioms.items.length > 0 || this.phrases && this.phrases.items.length > 0 || this.proverbs && this.proverbs.items.length > 0 || this.associations && this.associations.groups.length > 0 || this.homophones || this.metagrams && this.metagrams.groups.length > 0 || this.anagrams && this.anagrams.groups.length > 0;
     if (hasSem)
       list.push("assoc");
+    list.push("multi");
     if (this.plugin.genUnlocked)
       list.push("gen");
     return list;
@@ -864,6 +870,7 @@ const RhymesView = class extends ItemView {
     if (this.stress === i)
       return;
     this.stress = i;
+    if (this.parts.length === 1) this.parts[0].stress = i;
     this.applyReading();
     this.plugin.setUserStress(this.word, i === ((_b = (_a = this.variants[0]) == null ? void 0 : _a.s) != null ? _b : -1) ? null : i);
     this.soundKind = this.soundKindPref;
@@ -1158,7 +1165,7 @@ const RhymesView = class extends ItemView {
       if (res.failed.length)
         new Notice(t("dlFailedFiles") + res.failed.join(", "), 1e4);
       if (this.word)
-        await this.showWord(this.word);
+        await this.showWord(this.query || this.word);
       else
         this.renderBody();
     } else {
@@ -1421,6 +1428,31 @@ const RhymesView = class extends ItemView {
       el.setAttr("title", t("partnerHint"));
     }
     const wrap = this.bodyEl.createDiv({ cls: "rr-word" });
+    if (this.tab === "multi") {
+      this.parts.forEach((part, n) => {
+        if (n) wrap.appendText(" ");
+        const token = wrap.createSpan({ cls: "rr-token" });
+        for (let i = 0; i < part.word.length; i++) {
+          const ch = part.word[i];
+          if (!VOWELS.includes(ch)) {
+            token.appendText(ch);
+            continue;
+          }
+          const active = i === part.stress;
+          const vowel = token.createSpan({
+            cls: "rr-vowel" + (active ? " is-stressed" : ""),
+            text: active && ch !== "ё" ? ch + "\u0301" : ch
+          });
+          vowel.title = t("multiStress");
+          vowel.addEventListener("click", () => {
+            part.stress = active ? -1 : i;
+            this.shown = PAGE;
+            this.renderBody();
+          });
+        }
+      });
+      return;
+    }
     const multiSyl = countSyllables(this.word) > 1;
     for (let i = 0; i < this.word.length; i++) {
       const ch = this.word[i];
@@ -1468,7 +1500,8 @@ const RhymesView = class extends ItemView {
     const defs: [TabId, string][] = [
       ["rhymes", t("tabRhymes")],
       ["meaning", t("tabMeaning")],
-      ["assoc", t("tabAssoc")]
+      ["assoc", t("tabAssoc")],
+      ["multi", t("tabMulti")]
     ];
     if (this.plugin.genUnlocked)
       defs.push(["gen", t("tabGen")]);
@@ -1535,6 +1568,11 @@ const RhymesView = class extends ItemView {
       this.renderTranslations();
       return;
     }
+    if (this.tab === "multi") {
+      this.resultsHost = this.bodyEl.createDiv({ cls: "rr-results" });
+      void this.renderMulti(this.resultsHost);
+      return;
+    }
     if (this.tab === "meaning") {
       this.renderDefinitions();
       return;
@@ -1553,6 +1591,40 @@ const RhymesView = class extends ItemView {
     }
     this.resultsHost = this.bodyEl.createDiv({ cls: "rr-results" });
     this.renderSoundResults();
+  }
+  async renderMulti(host: HTMLElement) {
+    const status = host.createDiv({ cls: "rr-status" });
+    const missing = this.parts.find(p => p.stress === null);
+    if (missing) return status.setText(t("multiMissing") + "«" + missing.word + "»");
+    if (countSyllables(this.query) < 2) return status.setText(t("multiShort"));
+    if (!this.parts.some(p => p.stress >= 0)) return status.setText(t("multiStress"));
+    status.setText(t("multiLoading"));
+    const seq = this.loadSeq;
+    const index = await this.plugin.dict.multiIndex();
+    if (seq !== this.loadSeq || this.resultsHost !== host) return;
+    if (!index.size) return status.setText(t("multiNone"));
+    const matches = findPhrases(index, this.parts);
+    if (!matches.length) return status.setText(t("multiEmpty"));
+    status.remove();
+    host.createDiv({ cls: "rr-count", text: t("multiCount") + " · " + matches.length });
+    const list = host.createDiv({ cls: "rr-list" });
+    const hint = t("chipHint");
+    const append = (from: number) => {
+      for (const hit of matches.slice(from, this.shown)) {
+        const chip = list.createSpan({ cls: "rr-chip", text: hit.label });
+        chip.title = hint;
+        this.attachWordActions(chip, hit.text);
+      }
+      if (matches.length <= this.shown) return;
+      const more = host.createEl("button", { cls: "rr-more", text: t("showMore") + " (" + (matches.length - this.shown) + ")" });
+      more.addEventListener("click", () => {
+        more.remove();
+        const start = this.shown;
+        this.shown += PAGE_MORE;
+        append(start);
+      });
+    };
+    append(0);
   }
   /** Пилюли строгости + фильтры + список рифм. Зовётся заново при любом клике по фильтру. */
   renderSoundResults() {

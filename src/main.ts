@@ -1,3 +1,4 @@
+import { parseQuery } from "./multi";
 import { MarkdownView, Notice, Plugin, PluginSettingTab, Setting, ToggleComponent, debounce, setIcon } from "obsidian";
 import type { App, Debouncer, Editor, PluginManifest, SettingControl, SettingDefinition, SettingDefinitionGroup, SettingDefinitionItem, SettingGroup, TAbstractFile, TFolder, WorkspaceLeaf } from "obsidian";
 import type { DictKind, LocalDict } from "./dict";
@@ -208,7 +209,7 @@ const RussianRhymesPlugin = class extends Plugin {
         if (!w)
           return;
         menu.addItem(
-          (item) => item.setTitle(t("menuFind") + w + t("menuFindEnd")).setIcon("feather").onClick(() => void this.activateView(w))
+          (item) => item.setTitle(t("menuFind") + (w.length > 48 ? w.slice(0, 47) + "…" : w) + t("menuFindEnd")).setIcon("feather").onClick(() => void this.activateView(w))
         );
       })
     );
@@ -415,10 +416,10 @@ const RussianRhymesPlugin = class extends Plugin {
       raw = this.rawFromEditor(mv.editor);
     if (!raw)
       raw = (_b = (_a = activeWindow.getSelection()) == null ? void 0 : _a.toString()) != null ? _b : "";
-    return this.extractWord(raw);
+    return parseQuery(raw);
   }
   wordFromEditor(editor: Editor) {
-    return this.extractWord(this.rawFromEditor(editor));
+    return parseQuery(this.rawFromEditor(editor));
   }
   rawFromEditor(editor: Editor) {
     const sel = editor.getSelection();
@@ -428,9 +429,7 @@ const RussianRhymesPlugin = class extends Plugin {
     return range ? editor.getRange(range.from, range.to) : "";
   }
   extractWord(raw: string) {
-    const ws = raw.toLowerCase().replace(/[’‘]/g, "'")
-      .match(/[a-z]+(?:['-][a-z]+)*|[а-яё]+(?:-[а-яё]+)*/g);
-    return ws && ws.length ? ws[ws.length - 1] : null;
+    return parseQuery(raw, false);
   }
   /**
    * Редактор, куда вставлять слово из панели: активный, а если фокус забрала сама панель —
@@ -498,7 +497,7 @@ const RussianRhymesPlugin = class extends Plugin {
       return;
     this.lastFollowKey = key;
     const partner = selection ? null : this.partnerLine(mv.editor, cursor.line, cursor.ch);
-    const word = partner ? partner.word : this.extractWord(source);
+    const word = partner ? partner.word : parseQuery(source, !!selection);
     if (word && word.length >= MIN_FOLLOW_LEN) {
       view.followWord(word, partner ? partner.text : "").catch((e) => console.error("Russian Rhymes: follow failed", e));
     }

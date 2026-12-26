@@ -27,6 +27,627 @@ __export(main_exports, {
   default: () => main_default
 });
 module.exports = __toCommonJS(main_exports);
+
+// src/phonetics.js
+var VOWELS = "\u0430\u0435\u0451\u0438\u043E\u0443\u044B\u044D\u044E\u044F";
+function countSyllables(w) {
+  let n = 0;
+  for (const c of w)
+    if (VOWELS.includes(c))
+      n++;
+  return n;
+}
+var CONS = "\u043F\u0431\u0442\u0434\u043A\u0433\u0444\u0432\u0441\u0437\u0448\u0436\u0445\u0446\u0447\u0449\u043C\u043D\u043B\u0440\u0439";
+var KEY_VOWELS = "\u0430\u043E\u0443\u044B\u0438\u044D\u044A";
+var ALWAYS_SOFT = "\u0447\u0449\u0439";
+var ALWAYS_HARD = "\u0436\u0448\u0446";
+var SOFT_SERIES = "\u044F\u0435\u0451\u044E\u0438";
+var VOWEL_QUALITY = { \u0430: "\u0430", \u044F: "\u0430", \u043E: "\u043E", \u0451: "\u043E", \u0443: "\u0443", \u044E: "\u0443", \u044B: "\u044B", \u0438: "\u0438", \u044D: "\u044D", \u0435: "\u044D" };
+var DEVOICE = { \u0431: "\u043F", \u0432: "\u0444", \u0433: "\u043A", \u0434: "\u0442", \u0436: "\u0448", \u0437: "\u0441" };
+var VOICE = { \u043F: "\u0431", \u0444: "\u0432", \u043A: "\u0433", \u0442: "\u0434", \u0448: "\u0436", \u0441: "\u0437" };
+var VOICELESS = "\u043F\u0444\u043A\u0442\u0448\u0441\u0445\u0446\u0447\u0449";
+var VOICING = "\u0431\u0433\u0434\u0436\u0437";
+var OGO_KEEP_G = /* @__PURE__ */ new Set([
+  "\u043C\u043D\u043E\u0433\u043E",
+  "\u043D\u0435\u043C\u043D\u043E\u0433\u043E",
+  "\u043D\u0430\u043C\u043D\u043E\u0433\u043E",
+  "\u0441\u0442\u0440\u043E\u0433\u043E",
+  "\u043D\u0430\u0441\u0442\u0440\u043E\u0433\u043E",
+  "\u043D\u0435\u0441\u0442\u0440\u043E\u0433\u043E",
+  "\u0434\u043E\u0440\u043E\u0433\u043E",
+  "\u043D\u0435\u0434\u043E\u0440\u043E\u0433\u043E",
+  "\u0437\u0430\u0434\u043E\u0440\u043E\u0433\u043E",
+  "\u0443\u0431\u043E\u0433\u043E",
+  "\u043F\u043E\u043B\u043E\u0433\u043E",
+  "\u043E\u0442\u043B\u043E\u0433\u043E"
+]);
+var SH_WORDS = /^(?:(?:ни|кое-)?что(?:бы|-то|-нибудь|-либо)?|конечно|скучн\S*|нарочн\S*|яичниц\S*|скворечн\S*|прачечн\S*|горчичник\S*)$/;
+var CLUSTERS = [
+  [/вств/g, "\u0441\u0442\u0432"],
+  [/здн/g, "\u0437\u043D"],
+  [/стн/g, "\u0441\u043D"],
+  [/стл/g, "\u0441\u043B"],
+  [/лнц/g, "\u043D\u0446"],
+  [/рдц/g, "\u0440\u0446"],
+  [/[нд]тск/g, "\u043D\u0441\u043A"],
+  [/ндск/g, "\u043D\u0441\u043A"],
+  [/стск/g, "\u0441\u043A"],
+  [/нтг/g, "\u043D\u0433"],
+  [/[сзж]ч/g, "\u0449"],
+  [/[тд]ч/g, "\u0447"],
+  [/[тд]ь?с(?=[кт])/g, "\u0446"],
+  [/[сз]ш/g, "\u0448"],
+  [/[сз]ж/g, "\u0436"],
+  [/г(?=[кч])/g, "\u0445"]
+];
+function transcribe(word, stressIdx) {
+  let w = word.toLowerCase();
+  if (!VOWELS.includes(w[stressIdx])) {
+    stressIdx = -1;
+    for (let i = 0; i < w.length; i++)
+      if (VOWELS.includes(w[i])) {
+        stressIdx = i;
+        break;
+      }
+  }
+  if (stressIdx >= 0)
+    w = w.slice(0, stressIdx + 1) + "+" + w.slice(stressIdx + 1);
+  if (!OGO_KEEP_G.has(word))
+    w = w.replace(/([ое]\+?)го(\+?)$/, "$1\u0432\u043E$2");
+  if (SH_WORDS.test(word))
+    w = w.replace(/ч(?=[нт])/g, "\u0448");
+  w = w.replace(/ть?ся$/, "\u0446\u0430");
+  for (const [re, to] of CLUSTERS)
+    w = w.replace(re, to);
+  const toks = [];
+  let st = -1;
+  let sep = true;
+  for (let i = 0; i < w.length; i++) {
+    const c = w[i];
+    if (c === "+")
+      continue;
+    const prev = toks[toks.length - 1];
+    if (VOWELS.includes(c)) {
+      const soft = SOFT_SERIES.includes(c);
+      const afterCons = prev && !prev.v && !sep;
+      if (soft && afterCons && !ALWAYS_HARD.includes(prev.b))
+        prev.s = true;
+      if (soft && c !== "\u0438" && (!prev || prev.v || sep))
+        toks.push({ v: false, b: "\u0439", s: true });
+      else if (c === "\u0438" && sep && prev && !prev.v)
+        toks.push({ v: false, b: "\u0439", s: true });
+      let q = VOWEL_QUALITY[c];
+      if (q === "\u0438" && afterCons && ALWAYS_HARD.includes(prev.b))
+        q = "\u044B";
+      if (w[i + 1] === "+")
+        st = toks.length;
+      toks.push({ v: true, b: q, s: false });
+      sep = false;
+    } else if (c === "\u044C") {
+      if (prev && !prev.v && !ALWAYS_HARD.includes(prev.b))
+        prev.s = true;
+      sep = true;
+    } else if (CONS.includes(c)) {
+      if (prev && !prev.v && prev.b === c && !sep)
+        continue;
+      toks.push({ v: false, b: c, s: ALWAYS_SOFT.includes(c) });
+      sep = false;
+    } else
+      sep = true;
+  }
+  for (let i = toks.length - 1; i >= 0; i--) {
+    const t2 = toks[i];
+    if (t2.v)
+      continue;
+    const next = toks[i + 1];
+    if (!next) {
+      if (DEVOICE[t2.b])
+        t2.b = DEVOICE[t2.b];
+    } else if (!next.v) {
+      if (VOICELESS.includes(next.b) && DEVOICE[t2.b])
+        t2.b = DEVOICE[t2.b];
+      else if (VOICING.includes(next.b) && VOICE[t2.b])
+        t2.b = VOICE[t2.b];
+    }
+  }
+  for (let i = toks.length - 1; i > 0; i--) {
+    const a = toks[i - 1], b = toks[i];
+    if (!a.v && !b.v && a.b === b.b) {
+      a.s = b.s;
+      if (st > i - 1)
+        st--;
+      toks.splice(i, 1);
+    }
+  }
+  if (st < 0)
+    st = toks.findIndex((t2) => t2.v);
+  for (let i = toks.length - 2; i >= 0; i--) {
+    const t2 = toks[i], n = toks[i + 1];
+    if (!t2.v && !n.v && n.s && "\u0442\u0434\u0441\u0437\u043D".includes(t2.b) && "\u0442\u0434\u0441\u0437\u043D\u043B\u0447\u0449".includes(n.b))
+      t2.s = true;
+  }
+  for (let i = 0; i < toks.length; i++) {
+    const t2 = toks[i];
+    if (!t2.v || i === st)
+      continue;
+    const p = toks[i - 1];
+    const soft = !!p && !p.v && p.s;
+    const q = t2.b;
+    if (i > st) {
+      if (q === "\u0430" || q === "\u043E")
+        t2.b = soft && i !== toks.length - 1 ? "\u0438" : "\u044A";
+      else if (q === "\u044D")
+        t2.b = soft ? "\u0438" : "\u044B";
+    } else {
+      if (q === "\u0430" || q === "\u043E" || q === "\u044D")
+        t2.b = soft ? "\u0438" : q === "\u044D" ? "\u044B" : "\u0430";
+    }
+  }
+  return { toks, st };
+}
+function tokStr(t2) {
+  return t2.v || !t2.s || ALWAYS_SOFT.includes(t2.b) ? t2.b : t2.b + "'";
+}
+function supportOf(word, stressIdx) {
+  var _a2;
+  const v = word[stressIdx];
+  if (!VOWELS.includes(v))
+    return rhymeKey(word, stressIdx).support;
+  const softV = SOFT_SERIES.includes(v);
+  const prev = word[stressIdx - 1];
+  if (prev === "-" || (prev === "\u044C" || prev === "\u044A") && !softV || prev === "\u0439" && CONS.includes((_a2 = word[stressIdx - 2]) != null ? _a2 : ""))
+    return rhymeKey(word, stressIdx).support;
+  if (!prev || VOWELS.includes(prev) || !CONS.includes(prev) && prev !== "\u044C" && prev !== "\u044A")
+    return softV && v !== "\u0438" ? "\u0439" : "";
+  if (prev === "\u044C" || prev === "\u044A") {
+    const c2 = word[stressIdx - 2];
+    if (!c2 || !CONS.includes(c2))
+      return "\u0439";
+    const soft2 = ALWAYS_SOFT.includes(c2) || prev === "\u044C" && !ALWAYS_HARD.includes(c2);
+    return (soft2 && !ALWAYS_SOFT.includes(c2) ? c2 + "'" : c2) + "\u0439";
+  }
+  let c = prev;
+  const p2 = word[stressIdx - 2];
+  if (c === "\u0447" && p2 && "\u0441\u0437\u0436\u0442\u0434".includes(p2) || c === "\u0448" && p2 && "\u0441\u0437".includes(p2) || c === "\u0436" && p2 && "\u0441\u0437".includes(p2))
+    return rhymeKey(word, stressIdx).support;
+  if (c === "\u0433" && stressIdx === word.length - 1 && v === "\u043E" && /[ое]го$/.test(word) && !OGO_KEEP_G.has(word))
+    c = "\u0432";
+  const soft = ALWAYS_SOFT.includes(c) || softV && !ALWAYS_HARD.includes(c);
+  return soft && !ALWAYS_SOFT.includes(c) ? c + "'" : c;
+}
+function rhymeKey(word, stressIdx) {
+  const { toks, st } = transcribe(word, stressIdx);
+  if (st < 0)
+    return { key: "", support: "" };
+  const key = toks.slice(st).map(tokStr).join("");
+  const p = toks[st - 1];
+  if (!p || p.v)
+    return { key, support: "" };
+  const pp = toks[st - 2];
+  const support = p.b === "\u0439" && pp && !pp.v ? tokStr(pp) + "\u0439" : tokStr(p);
+  return { key, support };
+}
+var V0 = CONS.length * 2;
+var NCODES = V0 + KEY_VOWELS.length;
+var GROUPS = ["\u043F\u0431\u0442\u0434\u043A\u0433", "\u0444\u0432\u0441\u0437\u0448\u0436\u0445\u0449", "\u0446\u0447", "\u043C\u043D", "\u043B\u0440", "\u0439"];
+var VOICE_PAIRS = ["\u043F\u0431", "\u0442\u0434", "\u043A\u0433", "\u0444\u0432", "\u0441\u0437", "\u0448\u0436"];
+var CLOSE_PAIRS = { \u043A\u0445: 0.4, \u0433\u0445: 0.4, \u0441\u0448: 0.4, \u0437\u0436: 0.4, \u0449\u0448: 0.3, \u0447\u0449: 0.4, \u0446\u0441: 0.4, \u0446\u0442: 0.5, \u0447\u0448: 0.5, \u0447\u0442: 0.5, \u043C\u043D: 0.35, \u043B\u0440: 0.4, \u0439\u043B: 0.7 };
+function baseCost(a, b) {
+  var _a2;
+  if (a === b)
+    return 0;
+  const pair = a < b ? a + b : b + a;
+  if (VOICE_PAIRS.some((p) => p === pair || p === b + a))
+    return 0.25;
+  const close = (_a2 = CLOSE_PAIRS[pair]) != null ? _a2 : CLOSE_PAIRS[b + a];
+  if (close !== void 0)
+    return close;
+  if (GROUPS.some((g) => g.includes(a) && g.includes(b)))
+    return 0.5;
+  return 0.9;
+}
+var VOWEL_PAIRS = { \u044A\u0438: 0.15, \u044A\u044B: 0.3, \u0438\u044B: 0.25, \u0438\u044D: 0.3, \u044B\u044D: 0.35 };
+var COST = new Float64Array(NCODES * NCODES);
+var _a, _b;
+for (let i = 0; i < NCODES; i++)
+  for (let j = 0; j < NCODES; j++) {
+    let c;
+    if (i < V0 && j < V0) {
+      c = baseCost(CONS[i >> 1], CONS[j >> 1]);
+      if ((i & 1) !== (j & 1))
+        c = Math.min(1, c + (i >> 1 === j >> 1 ? 0.2 : 0.15));
+    } else if (i >= V0 && j >= V0) {
+      const a = KEY_VOWELS[i - V0], b = KEY_VOWELS[j - V0];
+      c = a === b ? 0 : (_b = (_a = VOWEL_PAIRS[a + b]) != null ? _a : VOWEL_PAIRS[b + a]) != null ? _b : 0.8;
+    } else
+      c = 99;
+    COST[i * NCODES + j] = c;
+  }
+function encodeKey(key) {
+  const out = [];
+  for (let i = 0; i < key.length; i++) {
+    const c = key[i];
+    const ci = CONS.indexOf(c);
+    if (ci >= 0) {
+      const soft = ALWAYS_SOFT.includes(c) || key[i + 1] === "'";
+      out.push(ci * 2 + (soft ? 1 : 0));
+    } else {
+      const vi = KEY_VOWELS.indexOf(c);
+      if (vi >= 0)
+        out.push(V0 + vi);
+    }
+  }
+  return Uint8Array.from(out);
+}
+var isVowelCode = (code) => code >= V0;
+function keyClass(codes) {
+  var _a2;
+  if (codes.length === 0)
+    return "";
+  let q = (_a2 = KEY_VOWELS[codes[0] - V0]) != null ? _a2 : "";
+  if (q === "\u044B")
+    q = "\u0438";
+  let n = 0;
+  for (let i = 1; i < codes.length; i++)
+    if (isVowelCode(codes[i]))
+      n++;
+  return q + n;
+}
+function weights(codes) {
+  const w = new Float64Array(codes.length);
+  let seenVowel = false;
+  for (let i = 0; i < codes.length; i++) {
+    if (i > 0 && isVowelCode(codes[i]))
+      seenVowel = true;
+    w[i] = i === 0 || !seenVowel ? 1 : 0.75;
+  }
+  return w;
+}
+function gapCost(codes, i) {
+  const c = codes[i];
+  if (isVowelCode(c))
+    return 99;
+  if (c >> 1 === CONS.indexOf("\u0439"))
+    return 0.4;
+  if (i === codes.length - 1)
+    return i > 0 && !isVowelCode(codes[i - 1]) ? 0.4 : 0.5;
+  return 0.6;
+}
+var dpPrev = new Float64Array(64);
+var dpCur = new Float64Array(64);
+function tailSimilarity(a, b) {
+  const n = a.length, m = b.length;
+  if (n === 0 || m === 0 || n > 60 || m > 60)
+    return 0;
+  const wa = weights(a), wb = weights(b);
+  let total = 0;
+  for (let i = 0; i < n; i++)
+    total += wa[i];
+  for (let j = 0; j < m; j++)
+    total += wb[j];
+  total /= 2;
+  dpPrev[0] = COST[a[0] * NCODES + b[0]];
+  for (let j = 1; j < m; j++)
+    dpPrev[j] = dpPrev[j - 1] + gapCost(b, j) * wb[j];
+  for (let i = 1; i < n; i++) {
+    dpCur[0] = dpPrev[0] + gapCost(a, i) * wa[i];
+    for (let j = 1; j < m; j++) {
+      const w = (wa[i] + wb[j]) / 2;
+      const sub = dpPrev[j - 1] + COST[a[i] * NCODES + b[j]] * w;
+      const del = dpPrev[j] + gapCost(a, i) * wa[i];
+      const ins = dpCur[j - 1] + gapCost(b, j) * wb[j];
+      dpCur[j] = Math.min(sub, del, ins);
+    }
+    dpPrev.set(dpCur.subarray(0, m));
+  }
+  return Math.max(0, 1 - dpPrev[m - 1] / total);
+}
+function supportSimilarity(a, b) {
+  if (!a && !b)
+    return 1;
+  if (!a || !b)
+    return 0.4;
+  const A = supportCodes(a), B = supportCodes(b);
+  const sim = (x, y) => 1 - Math.min(1, COST[x * NCODES + y]);
+  let best = sim(A[A.length - 1], B[B.length - 1]);
+  if (A.length > 1 || B.length > 1)
+    best = Math.max(best, 0.9 * sim(A[0], B[0]));
+  return best;
+}
+var SUPPORT_CODES = /* @__PURE__ */ new Map();
+function supportCodes(s) {
+  let c = SUPPORT_CODES.get(s);
+  if (c === void 0)
+    SUPPORT_CODES.set(s, c = encodeKey(s));
+  return c;
+}
+function preSupport(word, stressIdx) {
+  const { toks, st } = transcribe(word, stressIdx);
+  const out = [];
+  for (let i = st - 2; i >= 0 && i >= st - 3; i--)
+    out.push(encodeKey(tokStr(toks[i]))[0]);
+  return out;
+}
+function depthSimilarity(a, b) {
+  if (!a.length || !b.length)
+    return 0;
+  const near = 1 - Math.min(1, COST[a[0] * NCODES + b[0]]);
+  if (near < 0.7 || a.length < 2 || b.length < 2)
+    return near / 2;
+  return (near + 1 - Math.min(1, COST[a[1] * NCODES + b[1]])) / 2;
+}
+var CLITICS = [
+  { text: "\u0431\u044B", key: "\u0431\u044B", sep: " ", hosts: "" },
+  { text: "\u0436\u0435", key: "\u0436\u044B", sep: " ", hosts: "" },
+  { text: "\u043B\u0438", key: "\u043B'\u0438", sep: " ", hosts: "" },
+  { text: "\u0442\u043E", key: "\u0442\u044A", sep: "-", hosts: "" },
+  { text: "\u043A\u0430", key: "\u043A\u044A", sep: "-", hosts: "v" },
+  { text: "\u043C\u043D\u0435", key: "\u043C\u043D'\u0438", sep: " ", hosts: "vdx" },
+  { text: "\u0442\u044B", key: "\u0442\u044B", sep: " ", hosts: "vdx" },
+  { text: "\u043C\u044B", key: "\u043C\u044B", sep: " ", hosts: "vdx" },
+  { text: "\u0432\u044B", key: "\u0432\u044B", sep: " ", hosts: "vdx" },
+  { text: "\u044F", key: "\u0439\u044A", sep: " ", hosts: "vdx" }
+].map((c) => ({ ...c, codes: encodeKey(c.key) }));
+var UNSTRESSED = new Set("\u0430 \u0438 \u043D\u043E \u0434\u0430 \u0438\u043B\u0438 \u043B\u0438\u0431\u043E \u043D\u0438 \u043D\u0435 \u0436\u0435 \u0431\u044B \u043B\u0438 \u043B\u044C \u0432 \u0432\u043E \u043D\u0430 \u043D\u0430\u0434 \u043D\u0430\u0434\u043E \u043F\u043E\u0434 \u043F\u043E\u0434\u043E \u043F\u0440\u0438 \u043F\u0440\u043E \u0431\u0435\u0437 \u0431\u0435\u0437\u043E \u0434\u043B\u044F \u0434\u043E \u0437\u0430 \u0438\u0437 \u0438\u0437\u043E \u043A \u043A\u043E \u043E \u043E\u0431 \u043E\u0431\u043E \u043E\u0442 \u043E\u0442\u043E \u043F\u043E \u0441 \u0441\u043E \u0443 \u0447\u0435\u0440\u0435\u0437 \u043F\u0435\u0440\u0435\u0434 \u043F\u0435\u0440\u0435\u0434\u043E \u043C\u0435\u0436 \u0438\u0431\u043E \u0447\u0442\u043E\u0431 \u0447\u0442\u043E\u0431\u044B \u0442\u043E \u0443\u0436 \u043B\u0438\u0448\u044C".split(" "));
+var PERSONAL = new Set("\u044F \u0442\u044B \u043E\u043D \u043E\u043D\u0430 \u043E\u043D\u043E \u043C\u044B \u0432\u044B \u043E\u043D\u0438 \u043C\u0435\u043D\u044F \u0442\u0435\u0431\u044F \u0435\u0433\u043E \u0435\u0451 \u0435\u0435 \u043D\u0430\u0441 \u0432\u0430\u0441 \u0438\u0445 \u043C\u043D\u0435 \u0442\u0435\u0431\u0435 \u0435\u043C\u0443 \u0435\u0439 \u043D\u0430\u043C \u0432\u0430\u043C \u0438\u043C \u043C\u043D\u043E\u0439 \u0442\u043E\u0431\u043E\u0439 \u043D\u0438\u043C \u043D\u0435\u0439 \u043D\u0430\u043C\u0438 \u0432\u0430\u043C\u0438 \u043D\u0438\u043C\u0438".split(" "));
+var VOICE_CODE = new Map([..."\u043F\u0444\u043A\u0442\u0448\u0441"].map((c) => [CONS.indexOf(c), CONS.indexOf(VOICE[c])]));
+var VOICED_OBSTRUENT = new Set([..."\u0431\u0433\u0434\u0436\u0437"].map((c) => CONS.indexOf(c)));
+function joinCodes(host, clitic, out) {
+  out.set(host);
+  let n = host.length;
+  const last = host[n - 1], first = clitic[0];
+  if (!isVowelCode(last) && !isVowelCode(first)) {
+    const lb = last >> 1, fb = first >> 1;
+    if (VOICED_OBSTRUENT.has(fb) && VOICE_CODE.has(lb))
+      out[n - 1] = VOICE_CODE.get(lb) * 2 + (last & 1);
+    if (out[n - 1] >> 1 === fb)
+      n--;
+  }
+  out.set(clitic, n);
+  return out.subarray(0, n + clitic.length);
+}
+var RHYME_MIN = 0.8;
+var EXACT_MIN = 0.95;
+var CONSON_MIN = 0.6;
+function wordScore(tail, open, sup) {
+  return open ? tail * (0.5 + 0.5 * sup) : tail;
+}
+function vowelsCompatible(a, b) {
+  let i = 0, j = 0;
+  for (; ; ) {
+    while (i < a.length && !isVowelCode(a[i]))
+      i++;
+    while (j < b.length && !isVowelCode(b[j]))
+      j++;
+    if (i >= a.length || j >= b.length)
+      return i >= a.length && j >= b.length;
+    if (COST[a[i] * NCODES + b[j]] > 0.35)
+      return false;
+    i++;
+    j++;
+  }
+}
+function tierOf(score, tail, sup, vowelsOk) {
+  if (score >= RHYME_MIN)
+    return tail >= EXACT_MIN && sup >= 0.75 ? "exact" : "near";
+  if (score >= CONSON_MIN)
+    return "conson";
+  return vowelsOk ? "asson" : "none";
+}
+function markStress(word, stressIdx) {
+  if (countSyllables(word) < 2)
+    return word;
+  if (word[stressIdx] === "\u0451")
+    return word;
+  if (stressIdx < 0 || stressIdx >= word.length)
+    return word;
+  return word.slice(0, stressIdx + 1) + "\u0301" + word.slice(stressIdx + 1);
+}
+function looksSameRoot(a, b) {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i])
+    i++;
+  const max = Math.max(a.length, b.length);
+  return i >= 3 && i >= max - 2 && i * 4 >= max * 3;
+}
+var VERB_PREFIXES = /* @__PURE__ */ new Set([
+  "\u0432",
+  "\u0432\u0437",
+  "\u0432\u0441",
+  "\u0432\u0437\u043E",
+  "\u0432\u043E\u0437",
+  "\u0432\u043E\u0441",
+  "\u0432\u043E\u0437\u043E",
+  "\u0432\u044B",
+  "\u0434\u043E",
+  "\u0437\u0430",
+  "\u0438\u0437",
+  "\u0438\u0441",
+  "\u0438\u0437\u043E",
+  "\u043D\u0430",
+  "\u043D\u0430\u0434",
+  "\u043D\u0430\u0434\u043E",
+  "\u043D\u0435",
+  "\u043D\u0435\u0434\u043E",
+  "\u043E",
+  "\u043E\u0431",
+  "\u043E\u0431\u043E",
+  "\u043E\u0431\u0435\u0437",
+  "\u043E\u0431\u0435\u0441",
+  "\u043E\u0442",
+  "\u043E\u0442\u043E",
+  "\u043F\u0435\u0440\u0435",
+  "\u043F\u043E",
+  "\u043F\u043E\u0434",
+  "\u043F\u043E\u0434\u043E",
+  "\u043F\u0440\u0435",
+  "\u043F\u0440\u0435\u0434",
+  "\u043F\u0440\u0438",
+  "\u043F\u0440\u043E",
+  "\u0440\u0430\u0437",
+  "\u0440\u0430\u0441",
+  "\u0440\u0430\u0437\u043E",
+  "\u0440\u043E\u0437",
+  "\u0440\u043E\u0441",
+  "\u0441",
+  "\u0441\u043E",
+  "\u0443"
+]);
+function prefixVerbPair(a, b) {
+  const short = a.length <= b.length ? a : b;
+  const long = a.length <= b.length ? b : a;
+  if (short === long || !long.endsWith(short))
+    return false;
+  return VERB_PREFIXES.has(long.slice(0, long.length - short.length));
+}
+function alliterationPrefix(word) {
+  if (!word)
+    return "";
+  if (VOWELS.includes(word[0]))
+    return word[0];
+  let p = "";
+  for (const c of word) {
+    if (VOWELS.includes(c) || c === "\u044C" || c === "\u044A" || c === "-")
+      break;
+    p += c;
+  }
+  return p;
+}
+
+// src/multi.ts
+function parseQuery(raw, phrase = true) {
+  const line = raw.trim().split(/\r?\n/).pop().toLowerCase().replace(/[’‘]/g, "'");
+  const words = line.match(/[a-z]+(?:['-][a-z]+)*|[а-яё]\u0301?(?:-?[а-яё]\u0301?)*/g);
+  if (!words) return null;
+  if (phrase && words.length > 1 && words.every((w) => /^[а-яё]/.test(w)))
+    return words.join(" ");
+  return words[words.length - 1].replace(/\u0301/g, "");
+}
+function readPart(dict, raw, user) {
+  var _a2, _b2, _c;
+  const marked = raw.indexOf("\u0301") - 1;
+  const word = dict.normalizeYo(raw.replace(/\u0301/g, ""));
+  const s = marked >= 0 ? marked : user == null ? void 0 : user(word);
+  if (s != null && VOWELS.includes(word[s])) return { word, stress: s };
+  if (UNSTRESSED.has(word) || !countSyllables(word)) return { word, stress: -1 };
+  const stress = word.includes("\u0451") ? word.indexOf("\u0451") : countSyllables(word) === 1 ? word.search(/[аеёиоуыэюя]/) : (_c = (_b2 = (_a2 = dict.lookup(word)) == null ? void 0 : _a2[0]) == null ? void 0 : _b2.s) != null ? _c : null;
+  return { word, stress };
+}
+function readPhrase(dict, query, user) {
+  return query.split(" ").map((w) => readPart(dict, w, user));
+}
+function sound({ word, stress }) {
+  const { toks, st } = transcribe(word, stress);
+  let vowels = "", phones = "";
+  for (let i = 0; i < toks.length; i++) {
+    const t2 = toks[i];
+    if (!t2.v) {
+      phones += t2.b + (t2.s ? "'" : "");
+      continue;
+    }
+    const strong = i === st && stress >= 0;
+    let v = t2.b;
+    if (stress < 0 && (v === "\u043E" || v === "\u044D")) v = v === "\u043E" ? "\u0430" : "\u0438";
+    phones += v;
+    if (v === "\u044B") v = "\u0438";
+    if (v === "\u044A") v = "\u0430";
+    vowels += strong ? v.toUpperCase() : v;
+  }
+  return { vowels, phones };
+}
+function combine(parts) {
+  const phones = parts.map((p) => p.phones).join("").replace(/^[^аэоуыиъ]+/, "");
+  return { vowels: parts.map((p) => p.vowels).join(""), phones };
+}
+function bucket(vowels) {
+  const i = vowels.search(/[АЭОУИ][^АЭОУИ]*$/);
+  return i < 0 ? "" : vowels[i] + (vowels.length - i);
+}
+async function indexPhrases(dict) {
+  const index = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Set();
+  const words = /* @__PURE__ */ new Map();
+  let start = performance.now();
+  for (const source of [dict.phrasesIdx, dict.idioms]) {
+    if (!source) continue;
+    const { text, offsets } = source;
+    for (let i = 0; i < offsets.length; i++) {
+      if (i % 128 === 0 && performance.now() - start > 10) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        start = performance.now();
+      }
+      const line = text.slice(offsets[i], offsets[i + 1]).trim();
+      for (const item of line.slice(line.indexOf("	") + 1).split("|")) {
+        const phrase = item.split("~", 1)[0].toLowerCase().trim();
+        if (seen.has(phrase) || !/^[а-яё]+(?:-[а-яё]+)*(?: [а-яё]+(?:-[а-яё]+)*){1,3}$/.test(phrase)) continue;
+        seen.add(phrase);
+        const parts = phrase.split(" ").map((w) => {
+          let data = words.get(w);
+          if (!data) {
+            const part = readPart(dict, w);
+            data = { part, ...sound(part) };
+            words.set(w, data);
+          }
+          return data;
+        });
+        if (parts.some((p) => p.part.stress === null || !p.vowels && !UNSTRESSED.has(p.part.word))) continue;
+        const pattern = combine(parts);
+        const key = bucket(pattern.vowels);
+        if (!key || pattern.vowels.length < 2) continue;
+        const normalized = parts.map((p) => p.part.word).join(" ");
+        if (normalized !== phrase && seen.has(normalized)) continue;
+        seen.add(normalized);
+        const label = parts.map(({ part: p }) => markStress(p.word, p.stress)).join(" ");
+        if (!index.has(key)) index.set(key, []);
+        index.get(key).push({ ...pattern, text: normalized, label });
+      }
+    }
+  }
+  return index;
+}
+function rhythm(a, b) {
+  const n = Math.min(a.length, b.length);
+  const gap = Math.abs(a.length - b.length);
+  if (gap > 1 || gap && /[АЭОУИ]/.test((a.length > b.length ? a : b)[0])) return 0;
+  let cost = gap * 0.65;
+  for (let i = 1; i <= n; i++) {
+    const x = a[a.length - i], y = b[b.length - i];
+    if (x === y) continue;
+    const sx = x === x.toUpperCase(), sy = y === y.toUpperCase();
+    if (sx && sy) return 0;
+    if (sx !== sy) cost += 0.55;
+    if (x.toLowerCase() !== y.toLowerCase()) cost += sx || sy ? 1.2 : 0.8;
+  }
+  return 1 - cost / n;
+}
+function ending(s) {
+  let left = Number(bucket(s.vowels).slice(1));
+  for (let i = s.phones.length - 1; i >= 0; i--)
+    if ("\u0430\u044D\u043E\u0443\u044B\u0438\u044A".includes(s.phones[i]) && --left === 0) return encodeKey(s.phones.slice(i));
+  return new Uint8Array();
+}
+function findPhrases(index, parts) {
+  var _a2;
+  const query = combine(parts.map(sound));
+  const codes = encodeKey(query.phones);
+  const end = ending(query);
+  const last = parts[parts.length - 1].word;
+  const hits = [];
+  for (const entry of (_a2 = index.get(bucket(query.vowels))) != null ? _a2 : []) {
+    if (entry.text.endsWith(" " + last)) continue;
+    const meter = rhythm(query.vowels, entry.vowels);
+    if (meter < 0.68) continue;
+    const similarity = tailSimilarity(codes, encodeKey(entry.phones));
+    const repeat = parts.length > 1 && entry.text.startsWith(parts[0].word + " ") && parts[0].stress >= 0;
+    const score = meter * 0.52 + similarity * 0.3 + tailSimilarity(end, ending(entry)) * 0.18 - (repeat ? 0.09 : 0);
+    if (score >= 0.69 && similarity >= 0.34)
+      hits.push({ text: entry.text, label: entry.label, score });
+  }
+  hits.sort((a, b) => b.score - a.score);
+  return hits;
+}
+
+// src/main.ts
 var import_obsidian5 = require("obsidian");
 
 // src/dictUpdates.ts
@@ -4382,492 +5003,6 @@ async function installUpdate(adapter, plan, fetchFile, progress) {
 // src/dict.ts
 var import_obsidian2 = require("obsidian");
 
-// src/phonetics.js
-var VOWELS = "\u0430\u0435\u0451\u0438\u043E\u0443\u044B\u044D\u044E\u044F";
-function countSyllables(w) {
-  let n = 0;
-  for (const c of w)
-    if (VOWELS.includes(c))
-      n++;
-  return n;
-}
-var CONS = "\u043F\u0431\u0442\u0434\u043A\u0433\u0444\u0432\u0441\u0437\u0448\u0436\u0445\u0446\u0447\u0449\u043C\u043D\u043B\u0440\u0439";
-var KEY_VOWELS = "\u0430\u043E\u0443\u044B\u0438\u044D\u044A";
-var ALWAYS_SOFT = "\u0447\u0449\u0439";
-var ALWAYS_HARD = "\u0436\u0448\u0446";
-var SOFT_SERIES = "\u044F\u0435\u0451\u044E\u0438";
-var VOWEL_QUALITY = { \u0430: "\u0430", \u044F: "\u0430", \u043E: "\u043E", \u0451: "\u043E", \u0443: "\u0443", \u044E: "\u0443", \u044B: "\u044B", \u0438: "\u0438", \u044D: "\u044D", \u0435: "\u044D" };
-var DEVOICE = { \u0431: "\u043F", \u0432: "\u0444", \u0433: "\u043A", \u0434: "\u0442", \u0436: "\u0448", \u0437: "\u0441" };
-var VOICE = { \u043F: "\u0431", \u0444: "\u0432", \u043A: "\u0433", \u0442: "\u0434", \u0448: "\u0436", \u0441: "\u0437" };
-var VOICELESS = "\u043F\u0444\u043A\u0442\u0448\u0441\u0445\u0446\u0447\u0449";
-var VOICING = "\u0431\u0433\u0434\u0436\u0437";
-var OGO_KEEP_G = /* @__PURE__ */ new Set([
-  "\u043C\u043D\u043E\u0433\u043E",
-  "\u043D\u0435\u043C\u043D\u043E\u0433\u043E",
-  "\u043D\u0430\u043C\u043D\u043E\u0433\u043E",
-  "\u0441\u0442\u0440\u043E\u0433\u043E",
-  "\u043D\u0430\u0441\u0442\u0440\u043E\u0433\u043E",
-  "\u043D\u0435\u0441\u0442\u0440\u043E\u0433\u043E",
-  "\u0434\u043E\u0440\u043E\u0433\u043E",
-  "\u043D\u0435\u0434\u043E\u0440\u043E\u0433\u043E",
-  "\u0437\u0430\u0434\u043E\u0440\u043E\u0433\u043E",
-  "\u0443\u0431\u043E\u0433\u043E",
-  "\u043F\u043E\u043B\u043E\u0433\u043E",
-  "\u043E\u0442\u043B\u043E\u0433\u043E"
-]);
-var SH_WORDS = /^(?:(?:ни|кое-)?что(?:бы|-то|-нибудь|-либо)?|конечно|скучн\S*|нарочн\S*|яичниц\S*|скворечн\S*|прачечн\S*|горчичник\S*)$/;
-var CLUSTERS = [
-  [/вств/g, "\u0441\u0442\u0432"],
-  [/здн/g, "\u0437\u043D"],
-  [/стн/g, "\u0441\u043D"],
-  [/стл/g, "\u0441\u043B"],
-  [/лнц/g, "\u043D\u0446"],
-  [/рдц/g, "\u0440\u0446"],
-  [/[нд]тск/g, "\u043D\u0441\u043A"],
-  [/ндск/g, "\u043D\u0441\u043A"],
-  [/стск/g, "\u0441\u043A"],
-  [/нтг/g, "\u043D\u0433"],
-  [/[сзж]ч/g, "\u0449"],
-  [/[тд]ч/g, "\u0447"],
-  [/[тд]ь?с(?=[кт])/g, "\u0446"],
-  [/[сз]ш/g, "\u0448"],
-  [/[сз]ж/g, "\u0436"],
-  [/г(?=[кч])/g, "\u0445"]
-];
-function transcribe(word, stressIdx) {
-  let w = word.toLowerCase();
-  if (!VOWELS.includes(w[stressIdx])) {
-    stressIdx = -1;
-    for (let i = 0; i < w.length; i++)
-      if (VOWELS.includes(w[i])) {
-        stressIdx = i;
-        break;
-      }
-  }
-  if (stressIdx >= 0)
-    w = w.slice(0, stressIdx + 1) + "+" + w.slice(stressIdx + 1);
-  if (!OGO_KEEP_G.has(word))
-    w = w.replace(/([ое]\+?)го(\+?)$/, "$1\u0432\u043E$2");
-  if (SH_WORDS.test(word))
-    w = w.replace(/ч(?=[нт])/g, "\u0448");
-  w = w.replace(/ть?ся$/, "\u0446\u0430");
-  for (const [re, to] of CLUSTERS)
-    w = w.replace(re, to);
-  const toks = [];
-  let st = -1;
-  let sep = true;
-  for (let i = 0; i < w.length; i++) {
-    const c = w[i];
-    if (c === "+")
-      continue;
-    const prev = toks[toks.length - 1];
-    if (VOWELS.includes(c)) {
-      const soft = SOFT_SERIES.includes(c);
-      const afterCons = prev && !prev.v && !sep;
-      if (soft && afterCons && !ALWAYS_HARD.includes(prev.b))
-        prev.s = true;
-      if (soft && c !== "\u0438" && (!prev || prev.v || sep))
-        toks.push({ v: false, b: "\u0439", s: true });
-      else if (c === "\u0438" && sep && prev && !prev.v)
-        toks.push({ v: false, b: "\u0439", s: true });
-      let q = VOWEL_QUALITY[c];
-      if (q === "\u0438" && afterCons && ALWAYS_HARD.includes(prev.b))
-        q = "\u044B";
-      if (w[i + 1] === "+")
-        st = toks.length;
-      toks.push({ v: true, b: q, s: false });
-      sep = false;
-    } else if (c === "\u044C") {
-      if (prev && !prev.v && !ALWAYS_HARD.includes(prev.b))
-        prev.s = true;
-      sep = true;
-    } else if (CONS.includes(c)) {
-      if (prev && !prev.v && prev.b === c && !sep)
-        continue;
-      toks.push({ v: false, b: c, s: ALWAYS_SOFT.includes(c) });
-      sep = false;
-    } else
-      sep = true;
-  }
-  for (let i = toks.length - 1; i >= 0; i--) {
-    const t2 = toks[i];
-    if (t2.v)
-      continue;
-    const next = toks[i + 1];
-    if (!next) {
-      if (DEVOICE[t2.b])
-        t2.b = DEVOICE[t2.b];
-    } else if (!next.v) {
-      if (VOICELESS.includes(next.b) && DEVOICE[t2.b])
-        t2.b = DEVOICE[t2.b];
-      else if (VOICING.includes(next.b) && VOICE[t2.b])
-        t2.b = VOICE[t2.b];
-    }
-  }
-  for (let i = toks.length - 1; i > 0; i--) {
-    const a = toks[i - 1], b = toks[i];
-    if (!a.v && !b.v && a.b === b.b) {
-      a.s = b.s;
-      if (st > i - 1)
-        st--;
-      toks.splice(i, 1);
-    }
-  }
-  if (st < 0)
-    st = toks.findIndex((t2) => t2.v);
-  for (let i = toks.length - 2; i >= 0; i--) {
-    const t2 = toks[i], n = toks[i + 1];
-    if (!t2.v && !n.v && n.s && "\u0442\u0434\u0441\u0437\u043D".includes(t2.b) && "\u0442\u0434\u0441\u0437\u043D\u043B\u0447\u0449".includes(n.b))
-      t2.s = true;
-  }
-  for (let i = 0; i < toks.length; i++) {
-    const t2 = toks[i];
-    if (!t2.v || i === st)
-      continue;
-    const p = toks[i - 1];
-    const soft = !!p && !p.v && p.s;
-    const q = t2.b;
-    if (i > st) {
-      if (q === "\u0430" || q === "\u043E")
-        t2.b = soft && i !== toks.length - 1 ? "\u0438" : "\u044A";
-      else if (q === "\u044D")
-        t2.b = soft ? "\u0438" : "\u044B";
-    } else {
-      if (q === "\u0430" || q === "\u043E" || q === "\u044D")
-        t2.b = soft ? "\u0438" : q === "\u044D" ? "\u044B" : "\u0430";
-    }
-  }
-  return { toks, st };
-}
-function tokStr(t2) {
-  return t2.v || !t2.s || ALWAYS_SOFT.includes(t2.b) ? t2.b : t2.b + "'";
-}
-function supportOf(word, stressIdx) {
-  var _a2;
-  const v = word[stressIdx];
-  if (!VOWELS.includes(v))
-    return rhymeKey(word, stressIdx).support;
-  const softV = SOFT_SERIES.includes(v);
-  const prev = word[stressIdx - 1];
-  if (prev === "-" || (prev === "\u044C" || prev === "\u044A") && !softV || prev === "\u0439" && CONS.includes((_a2 = word[stressIdx - 2]) != null ? _a2 : ""))
-    return rhymeKey(word, stressIdx).support;
-  if (!prev || VOWELS.includes(prev) || !CONS.includes(prev) && prev !== "\u044C" && prev !== "\u044A")
-    return softV && v !== "\u0438" ? "\u0439" : "";
-  if (prev === "\u044C" || prev === "\u044A") {
-    const c2 = word[stressIdx - 2];
-    if (!c2 || !CONS.includes(c2))
-      return "\u0439";
-    const soft2 = ALWAYS_SOFT.includes(c2) || prev === "\u044C" && !ALWAYS_HARD.includes(c2);
-    return (soft2 && !ALWAYS_SOFT.includes(c2) ? c2 + "'" : c2) + "\u0439";
-  }
-  let c = prev;
-  const p2 = word[stressIdx - 2];
-  if (c === "\u0447" && p2 && "\u0441\u0437\u0436\u0442\u0434".includes(p2) || c === "\u0448" && p2 && "\u0441\u0437".includes(p2) || c === "\u0436" && p2 && "\u0441\u0437".includes(p2))
-    return rhymeKey(word, stressIdx).support;
-  if (c === "\u0433" && stressIdx === word.length - 1 && v === "\u043E" && /[ое]го$/.test(word) && !OGO_KEEP_G.has(word))
-    c = "\u0432";
-  const soft = ALWAYS_SOFT.includes(c) || softV && !ALWAYS_HARD.includes(c);
-  return soft && !ALWAYS_SOFT.includes(c) ? c + "'" : c;
-}
-function rhymeKey(word, stressIdx) {
-  const { toks, st } = transcribe(word, stressIdx);
-  if (st < 0)
-    return { key: "", support: "" };
-  const key = toks.slice(st).map(tokStr).join("");
-  const p = toks[st - 1];
-  if (!p || p.v)
-    return { key, support: "" };
-  const pp = toks[st - 2];
-  const support = p.b === "\u0439" && pp && !pp.v ? tokStr(pp) + "\u0439" : tokStr(p);
-  return { key, support };
-}
-var V0 = CONS.length * 2;
-var NCODES = V0 + KEY_VOWELS.length;
-var GROUPS = ["\u043F\u0431\u0442\u0434\u043A\u0433", "\u0444\u0432\u0441\u0437\u0448\u0436\u0445\u0449", "\u0446\u0447", "\u043C\u043D", "\u043B\u0440", "\u0439"];
-var VOICE_PAIRS = ["\u043F\u0431", "\u0442\u0434", "\u043A\u0433", "\u0444\u0432", "\u0441\u0437", "\u0448\u0436"];
-var CLOSE_PAIRS = { \u043A\u0445: 0.4, \u0433\u0445: 0.4, \u0441\u0448: 0.4, \u0437\u0436: 0.4, \u0449\u0448: 0.3, \u0447\u0449: 0.4, \u0446\u0441: 0.4, \u0446\u0442: 0.5, \u0447\u0448: 0.5, \u0447\u0442: 0.5, \u043C\u043D: 0.35, \u043B\u0440: 0.4, \u0439\u043B: 0.7 };
-function baseCost(a, b) {
-  var _a2;
-  if (a === b)
-    return 0;
-  const pair = a < b ? a + b : b + a;
-  if (VOICE_PAIRS.some((p) => p === pair || p === b + a))
-    return 0.25;
-  const close = (_a2 = CLOSE_PAIRS[pair]) != null ? _a2 : CLOSE_PAIRS[b + a];
-  if (close !== void 0)
-    return close;
-  if (GROUPS.some((g) => g.includes(a) && g.includes(b)))
-    return 0.5;
-  return 0.9;
-}
-var VOWEL_PAIRS = { \u044A\u0438: 0.15, \u044A\u044B: 0.3, \u0438\u044B: 0.25, \u0438\u044D: 0.3, \u044B\u044D: 0.35 };
-var COST = new Float64Array(NCODES * NCODES);
-var _a, _b;
-for (let i = 0; i < NCODES; i++)
-  for (let j = 0; j < NCODES; j++) {
-    let c;
-    if (i < V0 && j < V0) {
-      c = baseCost(CONS[i >> 1], CONS[j >> 1]);
-      if ((i & 1) !== (j & 1))
-        c = Math.min(1, c + (i >> 1 === j >> 1 ? 0.2 : 0.15));
-    } else if (i >= V0 && j >= V0) {
-      const a = KEY_VOWELS[i - V0], b = KEY_VOWELS[j - V0];
-      c = a === b ? 0 : (_b = (_a = VOWEL_PAIRS[a + b]) != null ? _a : VOWEL_PAIRS[b + a]) != null ? _b : 0.8;
-    } else
-      c = 99;
-    COST[i * NCODES + j] = c;
-  }
-function encodeKey(key) {
-  const out = [];
-  for (let i = 0; i < key.length; i++) {
-    const c = key[i];
-    const ci = CONS.indexOf(c);
-    if (ci >= 0) {
-      const soft = ALWAYS_SOFT.includes(c) || key[i + 1] === "'";
-      out.push(ci * 2 + (soft ? 1 : 0));
-    } else {
-      const vi = KEY_VOWELS.indexOf(c);
-      if (vi >= 0)
-        out.push(V0 + vi);
-    }
-  }
-  return Uint8Array.from(out);
-}
-var isVowelCode = (code) => code >= V0;
-function keyClass(codes) {
-  var _a2;
-  if (codes.length === 0)
-    return "";
-  let q = (_a2 = KEY_VOWELS[codes[0] - V0]) != null ? _a2 : "";
-  if (q === "\u044B")
-    q = "\u0438";
-  let n = 0;
-  for (let i = 1; i < codes.length; i++)
-    if (isVowelCode(codes[i]))
-      n++;
-  return q + n;
-}
-function weights(codes) {
-  const w = new Float64Array(codes.length);
-  let seenVowel = false;
-  for (let i = 0; i < codes.length; i++) {
-    if (i > 0 && isVowelCode(codes[i]))
-      seenVowel = true;
-    w[i] = i === 0 || !seenVowel ? 1 : 0.75;
-  }
-  return w;
-}
-function gapCost(codes, i) {
-  const c = codes[i];
-  if (isVowelCode(c))
-    return 99;
-  if (c >> 1 === CONS.indexOf("\u0439"))
-    return 0.4;
-  if (i === codes.length - 1)
-    return i > 0 && !isVowelCode(codes[i - 1]) ? 0.4 : 0.5;
-  return 0.6;
-}
-var dpPrev = new Float64Array(64);
-var dpCur = new Float64Array(64);
-function tailSimilarity(a, b) {
-  const n = a.length, m = b.length;
-  if (n === 0 || m === 0 || n > 60 || m > 60)
-    return 0;
-  const wa = weights(a), wb = weights(b);
-  let total = 0;
-  for (let i = 0; i < n; i++)
-    total += wa[i];
-  for (let j = 0; j < m; j++)
-    total += wb[j];
-  total /= 2;
-  dpPrev[0] = COST[a[0] * NCODES + b[0]];
-  for (let j = 1; j < m; j++)
-    dpPrev[j] = dpPrev[j - 1] + gapCost(b, j) * wb[j];
-  for (let i = 1; i < n; i++) {
-    dpCur[0] = dpPrev[0] + gapCost(a, i) * wa[i];
-    for (let j = 1; j < m; j++) {
-      const w = (wa[i] + wb[j]) / 2;
-      const sub = dpPrev[j - 1] + COST[a[i] * NCODES + b[j]] * w;
-      const del = dpPrev[j] + gapCost(a, i) * wa[i];
-      const ins = dpCur[j - 1] + gapCost(b, j) * wb[j];
-      dpCur[j] = Math.min(sub, del, ins);
-    }
-    dpPrev.set(dpCur.subarray(0, m));
-  }
-  return Math.max(0, 1 - dpPrev[m - 1] / total);
-}
-function supportSimilarity(a, b) {
-  if (!a && !b)
-    return 1;
-  if (!a || !b)
-    return 0.4;
-  const A = supportCodes(a), B = supportCodes(b);
-  const sim = (x, y) => 1 - Math.min(1, COST[x * NCODES + y]);
-  let best = sim(A[A.length - 1], B[B.length - 1]);
-  if (A.length > 1 || B.length > 1)
-    best = Math.max(best, 0.9 * sim(A[0], B[0]));
-  return best;
-}
-var SUPPORT_CODES = /* @__PURE__ */ new Map();
-function supportCodes(s) {
-  let c = SUPPORT_CODES.get(s);
-  if (c === void 0)
-    SUPPORT_CODES.set(s, c = encodeKey(s));
-  return c;
-}
-function preSupport(word, stressIdx) {
-  const { toks, st } = transcribe(word, stressIdx);
-  const out = [];
-  for (let i = st - 2; i >= 0 && i >= st - 3; i--)
-    out.push(encodeKey(tokStr(toks[i]))[0]);
-  return out;
-}
-function depthSimilarity(a, b) {
-  if (!a.length || !b.length)
-    return 0;
-  const near = 1 - Math.min(1, COST[a[0] * NCODES + b[0]]);
-  if (near < 0.7 || a.length < 2 || b.length < 2)
-    return near / 2;
-  return (near + 1 - Math.min(1, COST[a[1] * NCODES + b[1]])) / 2;
-}
-var CLITICS = [
-  { text: "\u0431\u044B", key: "\u0431\u044B", sep: " ", hosts: "" },
-  { text: "\u0436\u0435", key: "\u0436\u044B", sep: " ", hosts: "" },
-  { text: "\u043B\u0438", key: "\u043B'\u0438", sep: " ", hosts: "" },
-  { text: "\u0442\u043E", key: "\u0442\u044A", sep: "-", hosts: "" },
-  { text: "\u043A\u0430", key: "\u043A\u044A", sep: "-", hosts: "v" },
-  { text: "\u043C\u043D\u0435", key: "\u043C\u043D'\u0438", sep: " ", hosts: "vdx" },
-  { text: "\u0442\u044B", key: "\u0442\u044B", sep: " ", hosts: "vdx" },
-  { text: "\u043C\u044B", key: "\u043C\u044B", sep: " ", hosts: "vdx" },
-  { text: "\u0432\u044B", key: "\u0432\u044B", sep: " ", hosts: "vdx" },
-  { text: "\u044F", key: "\u0439\u044A", sep: " ", hosts: "vdx" }
-].map((c) => ({ ...c, codes: encodeKey(c.key) }));
-var UNSTRESSED = new Set("\u0430 \u0438 \u043D\u043E \u0434\u0430 \u0438\u043B\u0438 \u043B\u0438\u0431\u043E \u043D\u0438 \u043D\u0435 \u0436\u0435 \u0431\u044B \u043B\u0438 \u043B\u044C \u0432 \u0432\u043E \u043D\u0430 \u043D\u0430\u0434 \u043D\u0430\u0434\u043E \u043F\u043E\u0434 \u043F\u043E\u0434\u043E \u043F\u0440\u0438 \u043F\u0440\u043E \u0431\u0435\u0437 \u0431\u0435\u0437\u043E \u0434\u043B\u044F \u0434\u043E \u0437\u0430 \u0438\u0437 \u0438\u0437\u043E \u043A \u043A\u043E \u043E \u043E\u0431 \u043E\u0431\u043E \u043E\u0442 \u043E\u0442\u043E \u043F\u043E \u0441 \u0441\u043E \u0443 \u0447\u0435\u0440\u0435\u0437 \u043F\u0435\u0440\u0435\u0434 \u043F\u0435\u0440\u0435\u0434\u043E \u043C\u0435\u0436 \u0438\u0431\u043E \u0447\u0442\u043E\u0431 \u0447\u0442\u043E\u0431\u044B \u0442\u043E \u0443\u0436 \u043B\u0438\u0448\u044C".split(" "));
-var PERSONAL = new Set("\u044F \u0442\u044B \u043E\u043D \u043E\u043D\u0430 \u043E\u043D\u043E \u043C\u044B \u0432\u044B \u043E\u043D\u0438 \u043C\u0435\u043D\u044F \u0442\u0435\u0431\u044F \u0435\u0433\u043E \u0435\u0451 \u0435\u0435 \u043D\u0430\u0441 \u0432\u0430\u0441 \u0438\u0445 \u043C\u043D\u0435 \u0442\u0435\u0431\u0435 \u0435\u043C\u0443 \u0435\u0439 \u043D\u0430\u043C \u0432\u0430\u043C \u0438\u043C \u043C\u043D\u043E\u0439 \u0442\u043E\u0431\u043E\u0439 \u043D\u0438\u043C \u043D\u0435\u0439 \u043D\u0430\u043C\u0438 \u0432\u0430\u043C\u0438 \u043D\u0438\u043C\u0438".split(" "));
-var VOICE_CODE = new Map([..."\u043F\u0444\u043A\u0442\u0448\u0441"].map((c) => [CONS.indexOf(c), CONS.indexOf(VOICE[c])]));
-var VOICED_OBSTRUENT = new Set([..."\u0431\u0433\u0434\u0436\u0437"].map((c) => CONS.indexOf(c)));
-function joinCodes(host, clitic, out) {
-  out.set(host);
-  let n = host.length;
-  const last = host[n - 1], first = clitic[0];
-  if (!isVowelCode(last) && !isVowelCode(first)) {
-    const lb = last >> 1, fb = first >> 1;
-    if (VOICED_OBSTRUENT.has(fb) && VOICE_CODE.has(lb))
-      out[n - 1] = VOICE_CODE.get(lb) * 2 + (last & 1);
-    if (out[n - 1] >> 1 === fb)
-      n--;
-  }
-  out.set(clitic, n);
-  return out.subarray(0, n + clitic.length);
-}
-var RHYME_MIN = 0.8;
-var EXACT_MIN = 0.95;
-var CONSON_MIN = 0.6;
-function wordScore(tail, open, sup) {
-  return open ? tail * (0.5 + 0.5 * sup) : tail;
-}
-function vowelsCompatible(a, b) {
-  let i = 0, j = 0;
-  for (; ; ) {
-    while (i < a.length && !isVowelCode(a[i]))
-      i++;
-    while (j < b.length && !isVowelCode(b[j]))
-      j++;
-    if (i >= a.length || j >= b.length)
-      return i >= a.length && j >= b.length;
-    if (COST[a[i] * NCODES + b[j]] > 0.35)
-      return false;
-    i++;
-    j++;
-  }
-}
-function tierOf(score, tail, sup, vowelsOk) {
-  if (score >= RHYME_MIN)
-    return tail >= EXACT_MIN && sup >= 0.75 ? "exact" : "near";
-  if (score >= CONSON_MIN)
-    return "conson";
-  return vowelsOk ? "asson" : "none";
-}
-function markStress(word, stressIdx) {
-  if (countSyllables(word) < 2)
-    return word;
-  if (word[stressIdx] === "\u0451")
-    return word;
-  if (stressIdx < 0 || stressIdx >= word.length)
-    return word;
-  return word.slice(0, stressIdx + 1) + "\u0301" + word.slice(stressIdx + 1);
-}
-function looksSameRoot(a, b) {
-  let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i])
-    i++;
-  const max = Math.max(a.length, b.length);
-  return i >= 3 && i >= max - 2 && i * 4 >= max * 3;
-}
-var VERB_PREFIXES = /* @__PURE__ */ new Set([
-  "\u0432",
-  "\u0432\u0437",
-  "\u0432\u0441",
-  "\u0432\u0437\u043E",
-  "\u0432\u043E\u0437",
-  "\u0432\u043E\u0441",
-  "\u0432\u043E\u0437\u043E",
-  "\u0432\u044B",
-  "\u0434\u043E",
-  "\u0437\u0430",
-  "\u0438\u0437",
-  "\u0438\u0441",
-  "\u0438\u0437\u043E",
-  "\u043D\u0430",
-  "\u043D\u0430\u0434",
-  "\u043D\u0430\u0434\u043E",
-  "\u043D\u0435",
-  "\u043D\u0435\u0434\u043E",
-  "\u043E",
-  "\u043E\u0431",
-  "\u043E\u0431\u043E",
-  "\u043E\u0431\u0435\u0437",
-  "\u043E\u0431\u0435\u0441",
-  "\u043E\u0442",
-  "\u043E\u0442\u043E",
-  "\u043F\u0435\u0440\u0435",
-  "\u043F\u043E",
-  "\u043F\u043E\u0434",
-  "\u043F\u043E\u0434\u043E",
-  "\u043F\u0440\u0435",
-  "\u043F\u0440\u0435\u0434",
-  "\u043F\u0440\u0438",
-  "\u043F\u0440\u043E",
-  "\u0440\u0430\u0437",
-  "\u0440\u0430\u0441",
-  "\u0440\u0430\u0437\u043E",
-  "\u0440\u043E\u0437",
-  "\u0440\u043E\u0441",
-  "\u0441",
-  "\u0441\u043E",
-  "\u0443"
-]);
-function prefixVerbPair(a, b) {
-  const short = a.length <= b.length ? a : b;
-  const long = a.length <= b.length ? b : a;
-  if (short === long || !long.endsWith(short))
-    return false;
-  return VERB_PREFIXES.has(long.slice(0, long.length - short.length));
-}
-function alliterationPrefix(word) {
-  if (!word)
-    return "";
-  if (VOWELS.includes(word[0]))
-    return word[0];
-  let p = "";
-  for (const c of word) {
-    if (VOWELS.includes(c) || c === "\u044C" || c === "\u044A" || c === "-")
-      break;
-    p += c;
-  }
-  return p;
-}
-
 // src/characters.ts
 var CHARACTERS = [
   // Исторические личности (правители, политики, полководцы)
@@ -5260,6 +5395,7 @@ var RhymeDict = class {
     this.pronunciation = null;
     this.homophones = null;
     this.styles = null;
+    this.phraseIndex = null;
     this.app = app;
     this.pluginDir = pluginDir;
     this.localDir = "";
@@ -5305,6 +5441,10 @@ var RhymeDict = class {
     this.rhymeClass = null;
     this.rhymeKeyEnd = null;
     this.soundCache = null;
+  }
+  multiIndex() {
+    var _a2;
+    return (_a2 = this.phraseIndex) != null ? _a2 : this.phraseIndex = indexPhrases(this);
   }
   /** Ленивая загрузка; повторные вызовы ждут один и тот же промис. */
   load() {
@@ -5619,6 +5759,9 @@ var RhymeDict = class {
       this.status = "missing";
       return;
     }
+    this.phraseIndex = null;
+    this.phrasesIdx = null;
+    this.idioms = null;
     this.words = buildIndex(wordsRaw);
     this.rhymes = buildIndex(rhymesRaw);
     this.rhymeCodes = null;
@@ -6780,7 +6923,7 @@ var en = {
   filterStyle: "style",
   styleNames: "colloquial|obsolete|figurative|literary|jargon|poetic|military|music|obscene|ironic|slang|criminal slang|theatre",
   panelTitle: "Russian Rhymes",
-  searchPlaceholder: "double Ctrl+C on a word",
+  searchPlaceholder: "word or phrase \xB7 Ctrl+C twice",
   dictMissing: "Dictionary files not found. Tap the button below to download them (~94 MB).",
   dictLoading: "Loading dictionary\u2026",
   defsLoading: "Loading meanings and word forms\u2026",
@@ -6846,6 +6989,14 @@ var en = {
   insertHintTouch: "long press \u2014 insert into the note",
   noEditor: "No open note to insert into",
   rhymesCount: " rhymes",
+  tabMulti: "Multi",
+  multiLoading: "Indexing expressions\u2026",
+  multiEmpty: "No matching expressions. Try a shorter phrase or adjust the stress.",
+  multiStress: "Click a vowel to set or remove stress for this search.",
+  multiMissing: "Select the stressed vowel in ",
+  multiShort: "Select at least two syllables to search for expressions.",
+  multiCount: "Dictionary phrases",
+  multiNone: "Phrase and idiom dictionaries are missing.",
   tabRhymes: "Rhymes",
   tabMeaning: "Meaning",
   tabSynonyms: "Synonyms",
@@ -6970,7 +7121,7 @@ var en = {
   noticeBadDsl: "Failed to parse the DSL file",
   noticeDictUpdated: "Dictionaries updated: ",
   noRhymes: "No rhymes found",
-  emptyHint: "Select a word and press Ctrl+C twice \u2014 or type a word above.",
+  emptyHint: "Select a word or phrase and press Ctrl+C twice, or type it above.",
   vowelHint: "Click a vowel to move the stress",
   back: "Back to ",
   clearSearch: "Clear",
@@ -7051,7 +7202,7 @@ var ru = {
   filterStyle: "\u0441\u0442\u0438\u043B\u044C",
   styleNames: "\u0440\u0430\u0437\u0433\u043E\u0432\u043E\u0440\u043D\u044B\u0435|\u0443\u0441\u0442\u0430\u0440\u0435\u0432\u0448\u0438\u0435|\u043F\u0435\u0440\u0435\u043D\u043E\u0441\u043D\u044B\u0435|\u043A\u043D\u0438\u0436\u043D\u044B\u0435|\u0436\u0430\u0440\u0433\u043E\u043D\u0438\u0437\u043C\u044B|\u043F\u043E\u044D\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0435|\u0432\u043E\u0435\u043D\u043D\u044B\u0435|\u043C\u0443\u0437\u044B\u043A\u0430\u043B\u044C\u043D\u044B\u0435|\u043C\u0430\u0442\u0435\u0440\u043D\u044B\u0435|\u0438\u0440\u043E\u043D\u0438\u0447\u043D\u044B\u0435|\u0441\u043B\u0435\u043D\u0433\u043E\u0432\u044B\u0435|\u043A\u0440\u0438\u043C\u0438\u043D\u0430\u043B\u044C\u043D\u044B\u0439 \u0436\u0430\u0440\u0433\u043E\u043D|\u0442\u0435\u0430\u0442\u0440\u0430\u043B\u044C\u043D\u044B\u0435",
   panelTitle: "\u0420\u0438\u0444\u043C\u044B",
-  searchPlaceholder: "\u0434\u0432\u0430\u0436\u0434\u044B Ctrl+C \u043D\u0430 \u0441\u043B\u043E\u0432\u0435",
+  searchPlaceholder: "\u0441\u043B\u043E\u0432\u043E \u0438\u043B\u0438 \u0444\u0440\u0430\u0437\u0430 \xB7 \u0434\u0432\u0430\u0436\u0434\u044B Ctrl+C",
   dictMissing: "\u0424\u0430\u0439\u043B\u044B \u0441\u043B\u043E\u0432\u0430\u0440\u044F \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043A\u043D\u043E\u043F\u043A\u0443 \u043D\u0438\u0436\u0435, \u0447\u0442\u043E\u0431\u044B \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0445 (~94 \u041C\u0411).",
   dictLoading: "\u0421\u043B\u043E\u0432\u0430\u0440\u044C \u0437\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u0442\u0441\u044F\u2026",
   defsLoading: "\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u044E\u0442\u0441\u044F \u0442\u043E\u043B\u043A\u043E\u0432\u0430\u043D\u0438\u044F \u0438 \u0444\u043E\u0440\u043C\u044B \u0441\u043B\u043E\u0432\u0430\u2026",
@@ -7117,6 +7268,14 @@ var ru = {
   insertHintTouch: "\u0434\u043E\u043B\u0433\u043E\u0435 \u043D\u0430\u0436\u0430\u0442\u0438\u0435 \u2014 \u0432\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u0432 \u0442\u0435\u043A\u0441\u0442",
   noEditor: "\u041D\u0435\u0442 \u043E\u0442\u043A\u0440\u044B\u0442\u043E\u0439 \u0437\u0430\u043C\u0435\u0442\u043A\u0438 \u0434\u043B\u044F \u0432\u0441\u0442\u0430\u0432\u043A\u0438",
   rhymesCount: " \u0440\u0438\u0444\u043C",
+  tabMulti: "\u041C\u0443\u043B\u044C\u0442\u0438",
+  multiLoading: "\u0421\u043E\u0431\u0438\u0440\u0430\u044E \u0441\u043B\u043E\u0432\u043E\u0441\u043E\u0447\u0435\u0442\u0430\u043D\u0438\u044F\u2026",
+  multiEmpty: "\u041F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0444\u0440\u0430\u0437 \u043D\u0435\u0442. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0432\u044B\u0434\u0435\u043B\u0438\u0442\u044C \u043C\u0435\u043D\u044C\u0448\u0435 \u0441\u043B\u043E\u0432 \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u044F.",
+  multiStress: "\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u0433\u043B\u0430\u0441\u043D\u0443\u044E, \u0447\u0442\u043E\u0431\u044B \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u0438\u043B\u0438 \u0441\u043D\u044F\u0442\u044C \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u0435 \u0432 \u044D\u0442\u043E\u043C \u0437\u0430\u043F\u0440\u043E\u0441\u0435.",
+  multiMissing: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u0435 \u0432 \u0441\u043B\u043E\u0432\u0435 ",
+  multiShort: "\u0414\u043B\u044F \u043F\u043E\u0438\u0441\u043A\u0430 \u043F\u043E \u0444\u0440\u0430\u0437\u0430\u043C \u0432\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u0445\u043E\u0442\u044F \u0431\u044B \u0434\u0432\u0430 \u0441\u043B\u043E\u0433\u0430.",
+  multiCount: "\u0424\u0440\u0430\u0437\u044B \u0438\u0437 \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
+  multiNone: "\u041D\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u044B \u0441\u043B\u043E\u0432\u0430\u0440\u0438 \u0444\u0440\u0430\u0437 \u0438 \u0438\u0434\u0438\u043E\u043C.",
   tabRhymes: "\u0420\u0438\u0444\u043C\u044B",
   tabMeaning: "\u0417\u043D\u0430\u0447\u0435\u043D\u0438\u0435",
   tabSynonyms: "\u0421\u0438\u043D\u043E\u043D\u0438\u043C\u044B",
@@ -7241,7 +7400,7 @@ var ru = {
   noticeBadDsl: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u0442\u044C DSL-\u0444\u0430\u0439\u043B",
   noticeDictUpdated: "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u043E \u0441\u043B\u043E\u0432\u0430\u0440\u0435\u0439: ",
   noRhymes: "\u0420\u0438\u0444\u043C\u044B \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B",
-  emptyHint: "\u0412\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u0441\u043B\u043E\u0432\u043E \u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 Ctrl+C \u0434\u0432\u0430\u0436\u0434\u044B \u2014 \u0438\u043B\u0438 \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u0441\u043B\u043E\u0432\u043E \u0432\u044B\u0448\u0435.",
+  emptyHint: "\u0412\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u0441\u043B\u043E\u0432\u043E \u0438\u043B\u0438 \u0444\u0440\u0430\u0437\u0443 \u0438 \u0434\u0432\u0430\u0436\u0434\u044B \u043D\u0430\u0436\u043C\u0438\u0442\u0435 Ctrl+C \u043B\u0438\u0431\u043E \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u0437\u0430\u043F\u0440\u043E\u0441 \u0432\u044B\u0448\u0435.",
   vowelHint: "\u041A\u043B\u0438\u043A \u043F\u043E \u0433\u043B\u0430\u0441\u043D\u043E\u0439 \u2014 \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u0435",
   back: "\u041D\u0430\u0437\u0430\u0434 \u043A ",
   clearSearch: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C",
@@ -7411,10 +7570,6 @@ function validGrammar(mask, pos) {
 var import_obsidian4 = require("obsidian");
 var VIEW_TYPE_RHYMES = "russian-rhymes-view";
 var stripStress = (s) => s.replace(/́/g, "");
-var queryWord = (raw) => {
-  const words = raw.toLowerCase().replace(/[’‘]/g, "'").match(/[a-z]+(?:['-][a-z]+)*|[а-яё]+(?:-[а-яё]+)*/g);
-  return words && words.length > 0 ? words[words.length - 1] : null;
-};
 var isEnglishWord = (word) => /^[a-z]+(?:['-][a-z]+)*$/.test(word);
 var POS_LABEL = () => ({
   n: t("posN"),
@@ -7546,6 +7701,9 @@ var RhymesView = class extends import_obsidian4.ItemView {
   // отложенные таймеры клика (копия) и долгого нажатия (вставка) — гасим при закрытии/перерисовке
   constructor(leaf, plugin) {
     super(leaf);
+    this.query = "";
+    // полное выделение; словарные разделы по-прежнему работают с последним словом
+    this.parts = [];
     this.homophones = null;
     this.relations = /* @__PURE__ */ new Map();
     this.pronunciation = [];
@@ -7693,6 +7851,9 @@ var RhymesView = class extends import_obsidian4.ItemView {
   /** Очистить поиск: пустое слово, сброс истории, фокус в поле. */
   clearSearch() {
     this.inputEl.value = "";
+    this.loadSeq++;
+    this.query = "";
+    this.parts = [];
     this.word = "";
     this.navStack = [];
     this.navPos = -1;
@@ -7727,22 +7888,25 @@ var RhymesView = class extends import_obsidian4.ItemView {
   /** Точка входа: показать слово (из двойного Ctrl+C, меню, команды, инпута или двойного клика по чипу). */
   async showWord(raw, targetTab) {
     let _a2, _b2;
-    const query = queryWord(raw);
+    const query = parseQuery(raw);
     if (!query)
       return;
     if (targetTab)
       this.tab = targetTab;
-    this.word = query;
+    this.query = query;
+    this.word = stripStress(query.split(" ").pop());
+    this.parts = [];
+    if (query.includes(" ")) this.tab = "multi";
     this.partnerNote = this.nextPartnerNote;
     this.nextPartnerNote = "";
-    this.inputEl.value = this.word;
+    this.inputEl.value = this.query;
     this.updateClear();
-    if (!this.navigating && this.navStack[this.navPos] !== this.word) {
+    if (!this.navigating && this.navStack[this.navPos] !== this.query) {
       this.navStack = this.navStack.slice(0, this.navPos + 1);
-      this.navStack.push(this.word);
+      this.navStack.push(this.query);
       this.navPos = this.navStack.length - 1;
     }
-    if (this.word === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B")
+    if (this.query === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B")
       this.plugin.genUnlocked = true;
     this.soundKind = this.soundKindPref;
     this.shown = PAGE;
@@ -7768,12 +7932,12 @@ var RhymesView = class extends import_obsidian4.ItemView {
       return;
     }
     this.translations = null;
-    const yo = dict.normalizeYo(this.word);
-    if (yo !== this.word) {
-      if (this.navStack[this.navPos] === this.word)
-        this.navStack[this.navPos] = yo;
-      this.word = yo;
-      this.inputEl.value = yo;
+    this.parts = readPhrase(dict, query, (w) => this.plugin.getUserStress(w));
+    this.word = this.parts[this.parts.length - 1].word;
+    if (this.parts.length === 1) {
+      if (this.navStack[this.navPos] === query) this.navStack[this.navPos] = this.word;
+      this.query = this.word;
+      this.inputEl.value = this.word;
     }
     const variants = dict.lookup(this.word);
     this.variants = variants != null ? variants : [];
@@ -7788,6 +7952,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
         }
       }
     }
+    if (this.parts.length === 1) this.parts[0].stress = this.stress;
     this.localSyns = dict.localSynDicts(this.word);
     this.associations = dict.associationsFor(this.word);
     this.metagrams = dict.metagramsFor(this.word);
@@ -7811,7 +7976,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.applyReading();
     this.loadRhymes();
     this.ensureValidTab();
-    if (this.word === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B") {
+    if (this.query === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B") {
       this.tab = "gen";
       this.genWords = [];
     } else if (this.tab === "gen") {
@@ -8029,10 +8194,10 @@ var RhymesView = class extends import_obsidian4.ItemView {
       return;
     if (activeDocument.activeElement === this.inputEl)
       return;
-    const word = dict.normalizeYo(raw);
-    if (word === this.word)
+    const word = raw.includes(" ") ? raw : dict.normalizeYo(raw);
+    if (word === this.query)
       return;
-    if (!dict.lookup(word))
+    if (!word.includes(" ") && !dict.lookup(word))
       return;
     this.navStack = [];
     this.navPos = -1;
@@ -8042,7 +8207,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
   /** Перезапросить данные текущего слова (после подключения личного словаря). */
   refresh() {
     if (this.word)
-      void this.showWord(this.word);
+      void this.showWord(this.query || this.word);
   }
   /** Непустые разделы в визуальном порядке — для кнопок и циклической навигации. */
   availableTabs() {
@@ -8059,6 +8224,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
     const hasSem = this.relations.size > 0 || this.localSyns.length > 0 || this.synonyms && this.synonyms.groups.length > 0 || this.antonyms && this.antonyms.groups.length > 0 || this.hypernyms && this.hypernyms.groups.length > 0 || this.hyponyms && this.hyponyms.groups.length > 0 || this.related && this.related.groups.length > 0 || this.idioms && this.idioms.items.length > 0 || this.phrases && this.phrases.items.length > 0 || this.proverbs && this.proverbs.items.length > 0 || this.associations && this.associations.groups.length > 0 || this.homophones || this.metagrams && this.metagrams.groups.length > 0 || this.anagrams && this.anagrams.groups.length > 0;
     if (hasSem)
       list.push("assoc");
+    list.push("multi");
     if (this.plugin.genUnlocked)
       list.push("gen");
     return list;
@@ -8082,6 +8248,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
     if (this.stress === i)
       return;
     this.stress = i;
+    if (this.parts.length === 1) this.parts[0].stress = i;
     this.applyReading();
     this.plugin.setUserStress(this.word, i === ((_b2 = (_a2 = this.variants[0]) == null ? void 0 : _a2.s) != null ? _b2 : -1) ? null : i);
     this.soundKind = this.soundKindPref;
@@ -8365,7 +8532,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
       if (res.failed.length)
         new import_obsidian4.Notice(t("dlFailedFiles") + res.failed.join(", "), 1e4);
       if (this.word)
-        await this.showWord(this.word);
+        await this.showWord(this.query || this.word);
       else
         this.renderBody();
     } else {
@@ -8618,6 +8785,31 @@ var RhymesView = class extends import_obsidian4.ItemView {
       el.setAttr("title", t("partnerHint"));
     }
     const wrap = this.bodyEl.createDiv({ cls: "rr-word" });
+    if (this.tab === "multi") {
+      this.parts.forEach((part, n) => {
+        if (n) wrap.appendText(" ");
+        const token = wrap.createSpan({ cls: "rr-token" });
+        for (let i = 0; i < part.word.length; i++) {
+          const ch = part.word[i];
+          if (!VOWELS.includes(ch)) {
+            token.appendText(ch);
+            continue;
+          }
+          const active2 = i === part.stress;
+          const vowel = token.createSpan({
+            cls: "rr-vowel" + (active2 ? " is-stressed" : ""),
+            text: active2 && ch !== "\u0451" ? ch + "\u0301" : ch
+          });
+          vowel.title = t("multiStress");
+          vowel.addEventListener("click", () => {
+            part.stress = active2 ? -1 : i;
+            this.shown = PAGE;
+            this.renderBody();
+          });
+        }
+      });
+      return;
+    }
     const multiSyl = countSyllables(this.word) > 1;
     for (let i = 0; i < this.word.length; i++) {
       const ch = this.word[i];
@@ -8662,7 +8854,8 @@ var RhymesView = class extends import_obsidian4.ItemView {
     const defs = [
       ["rhymes", t("tabRhymes")],
       ["meaning", t("tabMeaning")],
-      ["assoc", t("tabAssoc")]
+      ["assoc", t("tabAssoc")],
+      ["multi", t("tabMulti")]
     ];
     if (this.plugin.genUnlocked)
       defs.push(["gen", t("tabGen")]);
@@ -8723,6 +8916,11 @@ var RhymesView = class extends import_obsidian4.ItemView {
       this.renderTranslations();
       return;
     }
+    if (this.tab === "multi") {
+      this.resultsHost = this.bodyEl.createDiv({ cls: "rr-results" });
+      void this.renderMulti(this.resultsHost);
+      return;
+    }
     if (this.tab === "meaning") {
       this.renderDefinitions();
       return;
@@ -8741,6 +8939,40 @@ var RhymesView = class extends import_obsidian4.ItemView {
     }
     this.resultsHost = this.bodyEl.createDiv({ cls: "rr-results" });
     this.renderSoundResults();
+  }
+  async renderMulti(host) {
+    const status = host.createDiv({ cls: "rr-status" });
+    const missing = this.parts.find((p) => p.stress === null);
+    if (missing) return status.setText(t("multiMissing") + "\xAB" + missing.word + "\xBB");
+    if (countSyllables(this.query) < 2) return status.setText(t("multiShort"));
+    if (!this.parts.some((p) => p.stress >= 0)) return status.setText(t("multiStress"));
+    status.setText(t("multiLoading"));
+    const seq = this.loadSeq;
+    const index = await this.plugin.dict.multiIndex();
+    if (seq !== this.loadSeq || this.resultsHost !== host) return;
+    if (!index.size) return status.setText(t("multiNone"));
+    const matches = findPhrases(index, this.parts);
+    if (!matches.length) return status.setText(t("multiEmpty"));
+    status.remove();
+    host.createDiv({ cls: "rr-count", text: t("multiCount") + " \xB7 " + matches.length });
+    const list = host.createDiv({ cls: "rr-list" });
+    const hint = t("chipHint");
+    const append = (from) => {
+      for (const hit of matches.slice(from, this.shown)) {
+        const chip = list.createSpan({ cls: "rr-chip", text: hit.label });
+        chip.title = hint;
+        this.attachWordActions(chip, hit.text);
+      }
+      if (matches.length <= this.shown) return;
+      const more = host.createEl("button", { cls: "rr-more", text: t("showMore") + " (" + (matches.length - this.shown) + ")" });
+      more.addEventListener("click", () => {
+        more.remove();
+        const start = this.shown;
+        this.shown += PAGE_MORE;
+        append(start);
+      });
+    };
+    append(0);
   }
   /** Пилюли строгости + фильтры + список рифм. Зовётся заново при любом клике по фильтру. */
   renderSoundResults() {
@@ -9862,7 +10094,7 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
         if (!w)
           return;
         menu.addItem(
-          (item) => item.setTitle(t("menuFind") + w + t("menuFindEnd")).setIcon("feather").onClick(() => void this.activateView(w))
+          (item) => item.setTitle(t("menuFind") + (w.length > 48 ? w.slice(0, 47) + "\u2026" : w) + t("menuFindEnd")).setIcon("feather").onClick(() => void this.activateView(w))
         );
       })
     );
@@ -10046,10 +10278,10 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
       raw = this.rawFromEditor(mv.editor);
     if (!raw)
       raw = (_b2 = (_a2 = activeWindow.getSelection()) == null ? void 0 : _a2.toString()) != null ? _b2 : "";
-    return this.extractWord(raw);
+    return parseQuery(raw);
   }
   wordFromEditor(editor) {
-    return this.extractWord(this.rawFromEditor(editor));
+    return parseQuery(this.rawFromEditor(editor));
   }
   rawFromEditor(editor) {
     const sel = editor.getSelection();
@@ -10059,8 +10291,7 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
     return range ? editor.getRange(range.from, range.to) : "";
   }
   extractWord(raw) {
-    const ws = raw.toLowerCase().replace(/[’‘]/g, "'").match(/[a-z]+(?:['-][a-z]+)*|[а-яё]+(?:-[а-яё]+)*/g);
-    return ws && ws.length ? ws[ws.length - 1] : null;
+    return parseQuery(raw, false);
   }
   /**
    * Редактор, куда вставлять слово из панели: активный, а если фокус забрала сама панель —
@@ -10127,7 +10358,7 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
       return;
     this.lastFollowKey = key;
     const partner = selection ? null : this.partnerLine(mv.editor, cursor.line, cursor.ch);
-    const word = partner ? partner.word : this.extractWord(source);
+    const word = partner ? partner.word : parseQuery(source, !!selection);
     if (word && word.length >= MIN_FOLLOW_LEN) {
       view.followWord(word, partner ? partner.text : "").catch((e) => console.error("Russian Rhymes: follow failed", e));
     }
