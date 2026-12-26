@@ -131,13 +131,33 @@ function isFormOrPart(o) {
   return /participle|part-|прич/.test(ht);
 }
 
+// В таблицах спряжения часто нет самого инфинитива. Берём разметку
+// слогов только при полном совпадении букв и единственном главном ударении.
+function* syllableStresses(w, o) {
+  if (w !== o.word || !Array.isArray(o.hyphenations)) return;
+  for (const h of o.hyphenations) {
+    if (!Array.isArray(h?.parts) || !h.parts.every(x => typeof x === "string")) continue;
+    const form = h.parts.join("").normalize("NFD").replace(/\u0300/g, "").normalize("NFC");
+    const i = form.indexOf("\u0301");
+    if (i > 0 && VOWELS.includes(form[i - 1]) && form.replace("\u0301", "") === w) yield i - 1;
+  }
+}
+
+// Расхождения с разметкой слогов в дампе 2026-12-02. Ударение в IPA
+// подтверждается формами прошедшего времени, для «выкопавшийся» — Козиевым.
+const syllableFixes = new Map([
+  ["выко́павшийся", "вы́копавшийся"], ["ошвартови́ться", "ошварто́виться"],
+  ["раскупо́риться", "раску́пориться"], ["ревалоризо́вать", "ревалоризова́ть"],
+  ["тачива́ть", "та́чивать"], ["заего́зиться", "заегози́ться"],
+]);
+
 // --- 3) стрим kaikki: собираем новые слова ---
 log("Читаю Викисловарь (kaikki)...");
 const harvested = new Map(); // word -> {s,p,f}
 // Записи с побочным ударением и сносками дополняют словарь. Если есть
 // обычная статья (например, междометие «трали-вали»), приоритет у неё.
 const normalized = new Map();
-let scanned = 0, noStress = 0;
+const syllabified = new Map(); // null, если статьи расходятся в ударении
 const rl = createInterface({ input: createReadStream(KAIKKI).pipe(createGunzip()), crlfDelay: Infinity });
 for await (const line of rl) {
   if (!line) continue;
@@ -148,24 +168,40 @@ for await (const line of rl) {
   if (!p || !WORD_RE.test(w) || w.length < 2) continue;
   if (base.has(w) || harvested.has(w)) continue;
   if (isFormOrPart(o)) continue;
-  scanned++;
   const direct = stressOf(w, o, p);
   const s = direct >= 0 ? direct : stressFromForms(w, o.forms, true);
-  if (s < 0) { noStress++; continue; }
   let f;
   if (p === "i") f = BASE_F;                    // междометия — базовая
   else if (isModern(w, o)) f = BASE_F;          // неологизмы/сленг/жаргон/интернет/молодёжное (+патч) — базовая
   else if (w.includes("ё") && base.has(deyo(w))) f = Math.max(NEO_F, base.get(deyo(w)).maxF); // ё-слово ~ как е-двойник
   else f = NEO_F;                               // прочее — видимая «обычная»
   if (direct >= 0) harvested.set(w, { s, p, f });
-  else if (!normalized.has(w)) normalized.set(w, { s, p, f });
+  else if (s >= 0) {
+    if (!normalized.has(w)) normalized.set(w, { s, p, f });
+  } else {
+    for (const stress of syllableStresses(w, o)) {
+      if (!syllabified.has(w)) {
+        const pos = p === "v" && o.tags?.includes("participle") ? "a" : p;
+        syllabified.set(w, { s: stress, p: pos, f });
+      } else if (syllabified.get(w)?.s !== stress) syllabified.set(w, null);
+    }
+  }
 }
 const beforeNormalization = harvested.size;
 for (const [w, entry] of normalized) {
   if (!harvested.has(w)) harvested.set(w, entry);
 }
 log('  добавлено после обработки побочных ударений и сносок:', harvested.size - beforeNormalization);
-log(`  новых слов: ${harvested.size} (без вытащенного ударения отброшено: ${noStress})`);
+const beforeSyllables = harvested.size;
+for (const [w, entry] of syllabified) {
+  if (!entry || harvested.has(w)) continue;
+  const marked = w.slice(0, entry.s + 1) + "\u0301" + w.slice(entry.s + 1);
+  const fix = syllableFixes.get(marked);
+  if (fix) entry.s = fix.indexOf("\u0301") - 1;
+  harvested.set(w, entry);
+}
+log("  добавлено по слоговой разметке:", harvested.size - beforeSyllables);
+log("  новых слов:", harvested.size);
 
 // --- 4) объединяем и пишем words.txt ---
 log("Собираю words.txt...");
