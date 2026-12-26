@@ -216,6 +216,7 @@
 
 /* кнопка-меню фильтра «подпись: значение ▾» — компактная замена ряду пилюль */
 .rr-fbtn {
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: var(--size-2-1);
@@ -242,6 +243,8 @@
 }
 
 .rr-fbtn-val {
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1170,4 +1173,24 @@
 
 .notice .rr-update-button {
   margin-top: var(--size-4-2);
+}
+.rr-sense {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+  margin: 0.55em 0 0.25em;
+}
+
+.rr-ipa {
+  margin-bottom: 0.75em;
+  overflow-wrap: anywhere;
+}
+
+.rr-ipa-audio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  align-items: center;
+  font-size: var(--font-ui-small);
+  margin: 0.35em 0;
 }

@@ -12,10 +12,12 @@ An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): r
 - **Meaning tab** — definitions with usage examples and etymology (from Russian Wiktionary), plus a collapsible word-forms table.
 - **English ↔ Russian** — select or type an English word to see offline Russian translations; Russian words also show English equivalents in **Meaning**. Double-click any translation to search for it.
 - **Associations tab** — synonyms, antonyms, hypernyms/hyponyms, related words, set phrases, proverbs, associations, metagrams and anagrams, each in a collapsible section.
+- **Style and grammar** — choose one of 13 usage labels or combine grammatical features such as noun gender and animacy, verb aspect and transitivity, or adjective type. Entries without the selected labels are excluded.
+- **Word senses** — synonyms are grouped by definition. Changing stress switches readings where Wiktionary distinguishes them. Associations include parts, wholes, coordinate terms and homophones. Matches inferred from IPA are marked separately.
 - **"By meaning" filter** — highlight or isolate rhymes that are also related in meaning.
 - **Filter by category** — the word's mood (light · dark · neutral) and its semantic category (person, place, thing, animal… or just "concrete"/"abstract"). Each option carries a count, so you see how many rhymes it keeps before you pick it. Not every word is marked, so only the marks present in the current list are offered.
 - **Stash** — right-click words you want to keep; they collect into a folded list under the tabs. One button drops it into the note, one word per line.
-- **Fully offline** — after a one-time dictionary download, everything works with no network.
+- **Offline lookup** — search and IPA transcriptions work offline. In Meaning, Listen online requests a pronunciation recording from Wikimedia Commons only when clicked. The source link includes attribution and license details.
 - **Light on memory** — the two largest parts of the dictionary (definitions and word forms, ~360 MB of text) are read from disk in compressed blocks instead of being held in RAM: a lookup touches tens of kilobytes and only a ~50 KB index stays resident. You also choose what is preloaded at startup — nothing, rhymes, or rhymes and meanings.
 - **Personal dictionaries** — import your own Lingvo/GoldenDict `.dsl` / `.dsl.dz` files and reorder them; re-importing the same dictionary updates it instead of adding a second copy.
 - **Works on mobile and desktop.**
@@ -31,9 +33,9 @@ In the panel: single-click a word to copy it, double-click to jump into its rhym
 
 ## Dictionary and updates
 
-Obsidian installs only the plugin code (`main.js`, `manifest.json`, `styles.css`). The dictionary itself (~84 MB) is **downloaded on first use** from this repository's GitHub release:
+Obsidian installs only the plugin code (`main.js`, `manifest.json`, `styles.css`). The dictionary itself (~94 MB) is **downloaded on first use** from this repository's GitHub release:
 
-- When you open the panel without a dictionary, tap **Download dictionary (~84 MB)** — a progress indicator is shown.
+- When you open the panel without a dictionary, tap **Download dictionary (~94 MB)** — a progress indicator is shown.
 - The files are stored inside the plugin folder and never leave your device afterwards.
 - The download URL is configurable in Settings if you want to self-host the dictionary.
 

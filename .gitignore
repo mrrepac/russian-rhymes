@@ -1,6 +1,12 @@
 data.json
 dict/
 dict-release/
-tests/
-tools/
+tests/*
+!tests/wiki.mjs
+!tests/build.mjs
+!tests/entry.ts
+!tests/harness.mjs
+!tests/dom.mjs
+tools/*
+!tools/build-wiki.mjs
 node_modules/

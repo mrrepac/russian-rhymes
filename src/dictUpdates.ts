@@ -63,7 +63,7 @@ export async function planUpdate(adapter: DataAdapter, dir: string, url: string,
     if (!stat || stat.size !== f.size) changes.push(f);
   }
   // Блочный файл и его индекс зависят друг от друга даже при совпадении размеров.
-  for (const stem of ["forms", "definitions"]) {
+  for (const stem of ["forms", "definitions", "senses", "pronunciation"]) {
     const pair = files.filter(f => f.name === stem + ".blk.gz" || f.name === stem + ".blkidx.gz");
     if (pair.some(f => changes.includes(f)))
       for (const f of pair) if (!changes.includes(f)) changes.push(f);

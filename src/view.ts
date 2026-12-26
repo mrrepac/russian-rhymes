@@ -1,7 +1,8 @@
+import { grammarFields, validGrammar, selectReading, type Reading } from "./wiki";
 import { ItemView, Menu, Notice, Platform, setIcon } from "obsidian";
 import type { Editor, WorkspaceLeaf } from "obsidian";
 import { VOWELS, countSyllables, looksSameRoot, markStress } from "./phonetics";
-import type { Definitions, Forms, GenCat, LocalSynDict, Phrases, RhymeEntry, ShardInfo, StressVariant, StringList, Synonyms, Translations } from "./dict";
+import type { Pronunciation, Definitions, Forms, GenCat, LocalSynDict, Phrases, RhymeEntry, ShardInfo, StressVariant, StringList, Synonyms, Translations } from "./dict";
 import type { RhymeDict } from "./dict";
 import type { RhymesSettings } from "./main";
 import { t } from "./i18n";
@@ -84,6 +85,7 @@ function shardTitle(name: string) {
     related: t("shardRelated"),
     idioms: t("shardIdioms"),
     proverbs: t("shardProverbs"),
+    homophones: t("secHomophones"),
     metagrams: t("shardMetagrams"),
     anagrams: t("shardAnagrams"),
     lemmas: t("shardLemmas"),
@@ -93,6 +95,11 @@ function shardTitle(name: string) {
     sentiment: t("shardSentiment"),
     semantics: t("shardSemantics"),
     yo: t("shardYo"),
+    relations: t("shardRelations"),
+    pronunciation: t("pronunciation"),
+    senses: t("shardSenses"),
+    grammar: t("shardGrammar"),
+    styles: t("shardStyles"),
     generator: t("shardGenerator")
   };
   return titles[name] || name;
@@ -223,8 +230,15 @@ const RhymesView = class extends ItemView {
   hyponyms: Synonyms | null;
   related: Synonyms | null;
   associations: Synonyms | null;
+  homophones: Synonyms | null = null;
   metagrams: Synonyms | null;
   anagrams: Synonyms | null;
+  relations = new Map<string, Synonyms>();
+  pronunciation: Pronunciation[] = [];
+  playing: HTMLAudioElement | null = null;
+  reading: Reading = {articles: [], lemma: null};
+  allForms: Forms | null = null;
+  allDefinitions: Definitions | null = null;
   definitions: Definitions | null;
   translations: Translations | null;
   englishTranslations: Translations | null;
@@ -236,6 +250,10 @@ const RhymesView = class extends ItemView {
   sylFilter: number; // 0 = все, 4 = 4+
   clausFilter: number; // 0 = все, 1 мужская, 2 женская, 3 дактилическая, 4 гипердактилическая
   clausOn: number; // он же, но действующий: 0 там, где клаузула у всех одна (см. renderSoundResults)
+  grammarFilter = 0;
+  grammarMap = new Map<RhymeEntry, number[]>();
+  styleFilter = 0;
+  styleMap = new Map<RhymeEntry, number>();
   posFilter: string; // '' = все
   moodFilter: string; // '' = все, иначе код из MOOD_KEYS
   moodOn: string; // он же действующий: '' там, где капсулы нет (см. renderSoundResults)
@@ -551,26 +569,24 @@ const RhymesView = class extends ItemView {
         }
       }
     }
-    this.synonyms = dict.synonymsFor(this.word);
     this.localSyns = dict.localSynDicts(this.word);
-    this.antonyms = dict.antonymsFor(this.word);
-    this.hypernyms = dict.hypernymsFor(this.word);
-    this.hyponyms = dict.hyponymsFor(this.word);
-    this.related = dict.relatedFor(this.word);
     this.associations = dict.associationsFor(this.word);
     this.metagrams = dict.metagramsFor(this.word);
     this.anagrams = dict.anagramsFor(this.word);
-    const defs = await dict.definitionsFor(this.word);
-    const forms = await dict.formsFor(this.word);
+    const [defs, forms, reading, pronunciation] = await Promise.all([
+      dict.definitionsFor(this.word), dict.formsFor(this.word), dict.readingFor(this.word), dict.pronunciationFor(this.word)
+    ]);
     if (seq !== this.loadSeq)
       return;
-    this.definitions = defs;
-    this.forms = forms;
+    this.pronunciation = pronunciation;
+    this.reading = reading;
+    this.allDefinitions = defs;
+    this.allForms = forms;
     this.englishTranslations = dict.englishTranslationsFor(this.word);
     this.phrases = dict.phrasesFor(this.word);
     this.idioms = dict.idiomsFor(this.word);
     this.proverbs = dict.proverbsFor(this.word);
-    this.buildRelatedSet();
+    this.applyReading();
     this.loadRhymes();
     this.ensureValidTab();
     if (this.word === "\u0444\u0440\u0438\u0441\u0442\u0430\u0439\u043B") {
@@ -585,6 +601,11 @@ const RhymesView = class extends ItemView {
   }
   /** Старые русские результаты не должны просвечивать под английским переводом. */
   clearRussianWordData() {
+    this.pronunciation = [];
+    this.relations.clear();
+    this.allForms = null;
+    this.allDefinitions = null;
+    this.reading = {articles: [], lemma: null};
     this.variants = [];
     this.stress = null;
     this.all = [];
@@ -608,6 +629,9 @@ const RhymesView = class extends ItemView {
     this.idioms = null;
     this.proverbs = null;
     this.relatedWords.clear();
+    this.homophones = null;
+    this.grammarMap.clear();
+    this.styleMap.clear();
     this.moodMap.clear();
     this.semMap.clear();
   }
@@ -642,10 +666,13 @@ const RhymesView = class extends ItemView {
     const dict = this.plugin.dict;
     const wantMood = !!dict.sentiment;
     const wantSem = !!dict.semantics;
-    if (!wantMood && !wantSem)
+    this.grammarMap.clear();
+    this.styleMap.clear();
+    if (!wantMood && !wantSem && !dict.styles)
       return;
     for (const arr of [this.all, this.compAll, this.consAll, this.assonAll, this.allitAll]) {
       for (const e of arr) {
+        if (dict.styles) this.styleMap.set(e, dict.stylesOf(e.word, e.s));
         if (wantMood && !this.moodMap.has(e.word))
           this.moodMap.set(e.word, dict.sentimentOf(e.word));
         if (wantSem && !this.semMap.has(e.word))
@@ -809,9 +836,9 @@ const RhymesView = class extends ItemView {
     }
     // пока вторая волна не приехала, про формы и толкования ничего не известно — вкладку
     // держим доступной, иначе до неё нельзя было бы дотянуться, чтобы её же и загрузить
-    if (!this.plugin.dict.heavyReady() || this.definitions && this.definitions.groups.length > 0 || this.forms && this.forms.rows.length > 0 || this.englishTranslations && this.englishTranslations.groups.length > 0)
+    if (this.pronunciation.length || !this.plugin.dict.heavyReady() || this.definitions && this.definitions.groups.length > 0 || this.forms && this.forms.rows.length > 0 || this.englishTranslations && this.englishTranslations.groups.length > 0)
       list.push("meaning");
-    const hasSem = this.localSyns.length > 0 || this.synonyms && this.synonyms.groups.length > 0 || this.antonyms && this.antonyms.groups.length > 0 || this.hypernyms && this.hypernyms.groups.length > 0 || this.hyponyms && this.hyponyms.groups.length > 0 || this.related && this.related.groups.length > 0 || this.idioms && this.idioms.items.length > 0 || this.phrases && this.phrases.items.length > 0 || this.proverbs && this.proverbs.items.length > 0 || this.associations && this.associations.groups.length > 0 || this.metagrams && this.metagrams.groups.length > 0 || this.anagrams && this.anagrams.groups.length > 0;
+    const hasSem = this.relations.size > 0 || this.localSyns.length > 0 || this.synonyms && this.synonyms.groups.length > 0 || this.antonyms && this.antonyms.groups.length > 0 || this.hypernyms && this.hypernyms.groups.length > 0 || this.hyponyms && this.hyponyms.groups.length > 0 || this.related && this.related.groups.length > 0 || this.idioms && this.idioms.items.length > 0 || this.phrases && this.phrases.items.length > 0 || this.proverbs && this.proverbs.items.length > 0 || this.associations && this.associations.groups.length > 0 || this.homophones || this.metagrams && this.metagrams.groups.length > 0 || this.anagrams && this.anagrams.groups.length > 0;
     if (hasSem)
       list.push("assoc");
     if (this.plugin.genUnlocked)
@@ -837,6 +864,7 @@ const RhymesView = class extends ItemView {
     if (this.stress === i)
       return;
     this.stress = i;
+    this.applyReading();
     this.plugin.setUserStress(this.word, i === ((_b = (_a = this.variants[0]) == null ? void 0 : _a.s) != null ? _b : -1) ? null : i);
     this.soundKind = this.soundKindPref;
     this.shown = PAGE;
@@ -844,7 +872,21 @@ const RhymesView = class extends ItemView {
     this.ensureValidTab();
     this.renderBody();
   }
-  /** Проходит ли слово текущие фильтры слоги/часть речи/лексика. */
+  // Разбор уже в памяти, переключение ударения синхронно обновляет обе вкладки.
+  applyReading() {
+    const dict = this.plugin.dict, w = this.word;
+    const r = selectReading(this.reading, this.stress);
+    this.forms = r.forms(this.allForms);
+    this.definitions = r.definitions(this.allDefinitions);
+    this.synonyms = r.links("synonyms", dict.synonymsFor(w));
+    this.antonyms = r.links("antonyms", dict.antonymsFor(w));
+    this.hypernyms = r.links("hypernyms", dict.hypernymsFor(w));
+    this.hyponyms = r.links("hyponyms", dict.hyponymsFor(w));
+    this.related = r.related(dict.relatedFor(w));
+    this.relations = dict.relationsFor(w, this.stress);
+    this.homophones = dict.homophonesFor(w, this.stress);
+    this.buildRelatedSet();
+  }
   /** Множество семантически связанных слов текущего слова — для подсветки «осмысленных» рифм. */
   buildRelatedSet() {
     const set = /* @__PURE__ */ new Set<string>();
@@ -865,9 +907,10 @@ const RhymesView = class extends ItemView {
     add(this.hyponyms);
     add(this.related);
     add(this.associations);
+    this.relations.forEach(add);
     this.relatedWords = set;
   }
-  passesFilter(e: RhymeEntry) {
+  passesFilter(e: RhymeEntry, skip?: "style" | "grammar") {
     if (this.semanticOnly && !this.relatedWords.has(e.word))
       return false;
     if (!this.plugin.settings.lexShow[lexCat(e.f)])
@@ -882,6 +925,10 @@ const RhymesView = class extends ItemView {
         return false;
     }
     if (this.posFilter && e.p !== this.posFilter)
+      return false;
+    if (skip !== "grammar" && this.grammarFilter && this.plugin.dict.grammar && !this.matchesGrammar(e, this.grammarFilter))
+      return false;
+    if (skip !== "style" && this.styleFilter && this.plugin.dict.styles && !(this.styleMap.get(e) & this.styleFilter))
       return false;
     if (this.moodOn && this.moodMap.get(e.word) !== this.moodOn)
       return false;
@@ -934,6 +981,8 @@ const RhymesView = class extends ItemView {
    * кнопка в ряду фильтров и очистка поиска.
    */
   clearFilters() {
+    this.grammarFilter = 0;
+    this.styleFilter = 0;
     this.sylFilter = 0;
     this.clausFilter = 0;
     this.clausOn = 0;
@@ -953,7 +1002,9 @@ const RhymesView = class extends ItemView {
     const s = this.plugin.settings;
     this.sylFilter = Number.isInteger(s.filterSyl) && s.filterSyl >= 0 && s.filterSyl <= 4 ? s.filterSyl : 0;
     this.clausFilter = Number.isInteger(s.filterClaus) && s.filterClaus >= 0 && s.filterClaus <= 4 ? s.filterClaus : 0;
+    this.styleFilter = t("styleNames").split("|").some((_, i) => 1 << i === s.filterStyle) ? s.filterStyle : 0;
     this.posFilter = POS_KEYS.includes(s.filterPos) ? s.filterPos : "";
+    this.grammarFilter = validGrammar(s.filterGrammar, this.posFilter);
     // data.json правят руками, поэтому вид созвучия сверяем со списком, а не верим на слово
     const isKind = (v: string): v is SoundKind => KIND_KEYS.includes(v);
     this.soundKindPref = isKind(s.filterKind) ? s.filterKind : "all";
@@ -968,6 +1019,8 @@ const RhymesView = class extends ItemView {
     s.filterSyl = this.sylFilter;
     s.filterClaus = this.clausFilter;
     s.filterPos = this.posFilter;
+    s.filterStyle = this.styleFilter;
+    s.filterGrammar = this.grammarFilter;
     s.filterKind = this.soundKindPref;
     s.filterMood = this.moodFilter;
     s.filterSem = this.semFilter;
@@ -976,7 +1029,7 @@ const RhymesView = class extends ItemView {
   }
   /** Есть ли что сбрасывать (слой лексики — глобальная настройка, её не трогаем). */
   filtersActive() {
-    return this.sylFilter !== 0 || this.clausFilter !== 0 || this.posFilter !== "" ||
+    return !!this.grammarFilter || !!this.styleFilter || this.sylFilter !== 0 || this.clausFilter !== 0 || this.posFilter !== "" ||
       this.moodFilter !== "" || this.semFilter !== "" || this.semanticOnly || this.soundKindPref !== "all";
   }
   /** Пусто: если виноваты фильтры — предложить сброс прямо в сообщении. */
@@ -992,6 +1045,7 @@ const RhymesView = class extends ItemView {
     });
   }
   renderStatus(msg: string) {
+    this.stopPronunciation();
     this.bodyEl.empty();
     // ссылки на вычищенные узлы держать нельзя: копилка дорисовывает себя по месту,
     // и с оторванным хостом она рисовалась бы в никуда
@@ -1339,6 +1393,7 @@ const RhymesView = class extends ItemView {
     this.copyTimers.clear();
   }
   async onClose() {
+    this.stopPronunciation();
     this.cancelCopyTimers();
   }
   /** Вернуться к предыдущему слову цепочки (кнопка «назад»). */
@@ -1445,6 +1500,7 @@ const RhymesView = class extends ItemView {
     row.toggleClass("is-grid", tight);
   }
   renderBody() {
+    this.stopPronunciation();
     this.cancelCopyTimers();
     this.bodyEl.empty();
     this.resultsHost = null;
@@ -1653,6 +1709,7 @@ const RhymesView = class extends ItemView {
           menu.addItem(
             (it) => it.setTitle(label).setChecked(this.posFilter === val).onClick(() => {
               this.posFilter = val;
+              this.grammarFilter = validGrammar(this.grammarFilter, val);
               this.saveFilters();
               this.renderSoundResults();
             })
@@ -1660,6 +1717,28 @@ const RhymesView = class extends ItemView {
         }
       }
     );
+    if (this.plugin.dict.grammar && grammarFields.some(f => !this.posFilter || f.pos === this.posFilter))
+      this.renderGrammarFilter(bar);
+    if (this.plugin.dict.styles) {
+      const names = t("styleNames").split("|");
+      const selected = this.styleFilter;
+      this.filterMenu(bar, t("filterStyle"), names[Math.log2(selected)] || t("filterAll"), !!selected, menu => {
+        const choose = (value: number) => {
+          this.styleFilter = value;
+          this.shown = PAGE;
+          this.sectionShown = {};
+          this.saveFilters();
+          this.renderSoundResults();
+        };
+        menu.addItem(it => it.setTitle(t("filterAll")).setChecked(!selected).onClick(() => choose(0)));
+        const entries = this.soundList().filter(e => this.passesFilter(e, "style"));
+        names.forEach((name, i) => {
+          const flag = 1 << i;
+          const count = entries.filter(e => this.styleMap.get(e) & flag).length;
+          menu.addItem(it => it.setTitle(`${name} (${count})`).setChecked(selected === flag).onClick(() => choose(flag)));
+        });
+      });
+    }
     // одна капсула на обе пометы: по отдельности они дали бы ряду фильтров ещё две строки
     // на телефоне, а вопрос у них общий — «что это за слово»
     if (moodOpts.length > 0 || semOpts.length > 0) {
@@ -1769,6 +1848,8 @@ const RhymesView = class extends ItemView {
     chip.title = `${L.hint}${L.pos[e.p] ? " \xB7 " + L.pos[e.p] : ""} \xB7 ${L.lex[lc]}` +
       `${mood ? " \xB7 " + mood : ""}${sem ? " \xB7 " + sem : ""}` +
       `${related ? " \xB7 " + L.related : ""}`;
+    const styles = this.styleMap.get(e);
+    if (styles) chip.title += " · " + t("styleNames").split("|").filter((_, i) => styles & (1 << i)).join(", ");
     // у составной рифмы (мне́ бы) двойной клик ведёт к ударному слову: фразы в словаре нет
     this.attachWordActions(chip, e.word, e.word.split(/[ -]/)[0]);
   }
@@ -1833,6 +1914,43 @@ const RhymesView = class extends ItemView {
     });
   }
   /** Кнопка-меню фильтра «подпись: значение ▾»; build наполняет выпадающее меню Obsidian. */
+  matchesGrammar(e: RhymeEntry, selected: number) {
+    if (!this.grammarMap.has(e)) this.grammarMap.set(e, this.plugin.dict.grammarOf(e));
+    return this.grammarMap.get(e).some(mask => (mask & selected) === selected);
+  }
+  renderGrammarFilter(bar: HTMLElement) {
+    const names = t("grammarNames").split("|");
+    const selected = this.grammarFilter;
+    const summary = names.filter((_, i) => selected & (1 << i)).join(", ");
+    this.filterMenu(bar, t("filterGrammar"), summary || t("filterAll"), !!selected, menu => {
+      const choose = (value: number) => {
+        this.grammarFilter = value;
+        this.shown = PAGE;
+        this.sectionShown = {};
+        this.saveFilters();
+        this.renderSoundResults();
+      };
+      menu.addItem(it => it.setTitle(t("filterAll")).setChecked(!selected).onClick(() => choose(0)));
+      const list = this.soundList().filter(e => this.passesFilter(e, "grammar")), labels = POS_LABEL();
+      let prev = "";
+      for (const {pos, start, count, mask} of grammarFields) {
+        if (this.posFilter && this.posFilter !== pos) continue;
+        if (prev !== pos) {
+          menu.addSeparator();
+          menu.addItem(it => it.setTitle(labels[pos]).setIsLabel(true));
+          prev = pos;
+        }
+        const keep = validGrammar(selected, pos) & ~mask;
+        for (let i = start; i < start + count; i++) {
+          const flag = 1 << i;
+          const on = !!(selected & flag);
+          const n = list.filter(e => e.p === pos && this.matchesGrammar(e, keep | flag)).length;
+          menu.addItem(it => it.setTitle(`${names[i]} (${n})`).setChecked(on)
+            .onClick(() => choose(on ? keep : keep | flag)));
+        }
+      }
+    });
+  }
   filterMenu(parent: HTMLElement, label: string, value: string, active: boolean, build: (menu: Menu) => void) {
     const btn = parent.createEl("button", { cls: "rr-fbtn" + (active ? " is-set" : "") });
     btn.createSpan({ cls: "rr-fbtn-label", text: label + ":" });
@@ -1942,6 +2060,46 @@ const RhymesView = class extends ItemView {
     }
     this.renderEnglishTranslations(details);
   }
+  stopPronunciation() {
+    this.playing?.pause();
+    this.playing?.remove();
+    this.playing = null;
+  }
+  renderPronunciation(host: HTMLElement) {
+    const rows = this.pronunciation.filter(([s]) => this.stress === null || s < 0 || s === this.stress);
+    if (!rows.length) return;
+    const box = host.createDiv({cls: "rr-ipa"});
+    box.createDiv({cls: "rr-def-pos", text: t("pronunciation")});
+    const seen = new Set<string>(), recordings = new Set<string>();
+    for (const [, raw, plural, audio] of rows) {
+      const ipa = raw.replace(/^\[|\]$/g, "");
+      const label = (plural ? t("pluralIPA") + " " : "") + "[" + ipa + "]";
+      if (ipa && !seen.has(label)) box.createDiv({text: label});
+      seen.add(label);
+      if (!audio || recordings.has(audio[0]) ||
+          !/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\//.test(audio[1])) continue;
+      recordings.add(audio[0]);
+      const row = box.createDiv({cls:"rr-ipa-audio"});
+      const btn = row.createEl("button", {text:t("playPronunciation")});
+      row.createEl("a", {text:t("commons"), attr:{
+        href:"https://commons.wikimedia.org/wiki/File:" + encodeURIComponent(audio[0]),
+        target:"_blank", rel:"noopener noreferrer"
+      }});
+      const status = row.createSpan({attr: {"aria-live":"polite"}});
+      btn.addEventListener("click", async () => {
+        this.stopPronunciation();
+        status.setText("");
+        // Ни запроса, ни элемента audio до явного клика.
+        const player = this.playing = box.createEl("audio");
+        player.src = audio[1];
+        try {
+          await player.play();
+        } catch {
+          if (this.playing === player) status.setText(t("audioFailure"));
+        }
+      });
+    }
+  }
   renderDefinitions() {
     // формы и толкования — это ~360 МБ, они грузятся только когда сюда зашли
     const dict = this.plugin.dict;
@@ -1958,6 +2116,7 @@ const RhymesView = class extends ItemView {
       return;
     }
     const wrap = this.bodyEl.createDiv({ cls: "rr-defs" });
+    this.renderPronunciation(wrap);
     this.renderForms(wrap);
     const defs = this.definitions;
     if (!defs)
@@ -1976,6 +2135,10 @@ const RhymesView = class extends ItemView {
       for (const sense of group.senses) {
         const li = ol.createEl("li");
         this.appendClickableText(li, sense.gloss);
+        if (sense.synonyms?.length) {
+          li.createDiv({cls: "rr-sense", text: t("tabSynonyms")});
+          this.chipGroup(li, sense.synonyms);
+        }
         if (sense.examples && sense.examples.length) {
           const exWrap = li.createDiv({ cls: "rr-def-examples" });
           for (const ex of sense.examples) {
@@ -2053,6 +2216,9 @@ const RhymesView = class extends ItemView {
       ["ant", t("secAntonyms"), this.antonyms],
       ["hyper", t("secHypernyms"), this.hypernyms],
       ["hypo", t("secHyponyms"), this.hyponyms],
+      ["meronyms", t("secMeronyms"), this.relations.get("meronyms")],
+      ["holonyms", t("secHolonyms"), this.relations.get("holonyms")],
+      ["coordinate", t("secCoordinate"), this.relations.get("coordinate_terms")],
       ["rel", t("secRelated"), this.related]
     ];
     for (const [key, name, data] of chipSecs) {
@@ -2060,8 +2226,11 @@ const RhymesView = class extends ItemView {
         continue;
       any = true;
       this.semSection(wrap, key, name + lemmaSuffix(data.lemma), wordCount(data.groups), (b) => {
-        for (const g of data.groups)
+        data.groups.forEach((g, i) => {
+          const label = data.labels?.[i];
+          if (label) b.createDiv({cls: "rr-sense", text: label});
           this.chipGroup(b, g);
+        });
       });
     }
     const idi = this.idioms;
@@ -2121,6 +2290,7 @@ const RhymesView = class extends ItemView {
       });
     }
     const tailSecs: [string, string, Synonyms | null][] = [
+      ["homophones", t("secHomophones"), this.homophones],
       ["meta", t("secMetagrams"), this.metagrams],
       ["ana", t("secAnagrams"), this.anagrams]
     ];
@@ -2129,8 +2299,11 @@ const RhymesView = class extends ItemView {
         continue;
       any = true;
       this.semSection(wrap, key, name + lemmaSuffix(data.lemma), wordCount(data.groups), (b) => {
-        for (const g of data.groups)
+        data.groups.forEach((g, i) => {
+          if (!g.length) return;
+          if (key === "homophones" && i === 1) b.createDiv({cls:"rr-sense", text:t("byIPA")});
           this.chipGroup(b, g);
+        });
       });
     }
     if (!any)

@@ -24,6 +24,8 @@ export interface RhymesSettings {
   /** Клаузула: 0 все, 1 мужская, 2 женская, 3 дактилическая, 4 гипердактилическая. */
   filterClaus: number;
   filterPos: string;
+  filterStyle: number;
+  filterGrammar: number;
   filterKind: string;
   filterMood: string;
   filterSem: string;
@@ -53,6 +55,8 @@ const DEFAULT_SETTINGS: RhymesSettings = {
   filterSyl: 0,
   filterClaus: 0,
   filterPos: "",
+  filterStyle: 0,
+  filterGrammar: 0,
   filterKind: "all",
   filterMood: "",
   filterSem: "",

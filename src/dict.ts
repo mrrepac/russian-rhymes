@@ -1,3 +1,4 @@
+import type { Article, Reading } from "./wiki";
 import { installedVersion, installUpdate, planUpdate } from "./dictUpdates";
 import type { UpdatePlan } from "./dictUpdates";
 import { normalizePath, requestUrl } from "obsidian";
@@ -81,6 +82,7 @@ export interface DefExample {
   ref?: string; // источник цитаты: автор, произведение
 }
 export interface DefSense {
+  synonyms?: string[];
   gloss: string; // толкование
   examples?: DefExample[];
 }
@@ -120,6 +122,7 @@ export interface StringList {
 export interface Synonyms {
   lemma: string | null; // не null, если ряды взяты у леммы, а не у самой формы
   groups: string[][];
+  labels?: string[];
 }
 export interface PhraseItem {
   phrase: string;
@@ -179,7 +182,9 @@ const DEF_FS = "";
 // меньше мегабайта, и подряд идущие слова обычно попадают в уже прочитанный
 const BLOCK_CACHE = 6;
 // шарды второй волны: формы и толкования, 360 МБ из ~500 МБ всего словаря
-const HEAVY_SHARDS = ["forms", "definitions"];
+const WIKI_EXTRAS = new Set(["grammar", "styles", "relations", "homophones", "senses", "pronunciation"]);
+const HEAVY_SHARDS = ["forms", "definitions", "senses", "pronunciation"];
+export type Pronunciation = [stress: number, ipa: string, plural: number, audio: [string, string] | null];
 function buildIndex(text: string): TextIndex {
   let count = 1;
   for (let i = 0; i < text.length; i++)
@@ -213,6 +218,12 @@ function findLine(idx: TextIndex, prefix: string): string | null {
   return null;
 }
 const RhymeDict = class {
+  grammar: TextIndex | null = null;
+  relations: TextIndex | null = null;
+  senses: TextIndex | null = null;
+  pronunciation: TextIndex | null = null;
+  homophones: TextIndex | null = null;
+  styles: TextIndex | null = null;
   app: App;
   pluginDir: string;
   localDir: string;
@@ -525,6 +536,8 @@ const RhymeDict = class {
         variants: [["definitions.blk.gz", "definitions.blkidx.gz"], ["definitions.blk.gz"], ["definitions.txt.gz"]],
         heavy: true
       },
+      { name: "pronunciation", variants: [["pronunciation.blk.gz", "pronunciation.blkidx.gz"], ["pronunciation.blk.gz"]], heavy: true },
+      { name: "senses", variants: [["senses.blk.gz", "senses.blkidx.gz"], ["senses.blk.gz"]], heavy: true },
       { name: "synonyms", variants: [["synonyms.txt.gz"]], load: (raw) => this.syns = buildIndex(raw) },
       { name: "antonyms", variants: [["antonyms.txt.gz"]], load: (raw) => this.ants = buildIndex(raw) },
       { name: "associations", variants: [["associations.txt.gz"]], load: (raw) => this.assoc = buildIndex(raw) },
@@ -542,6 +555,10 @@ const RhymeDict = class {
       { name: "translations", variants: [["translations.txt.gz"]], load: (raw) => this.translations = buildIndex(raw) },
       { name: "translationsRuEn", variants: [["translations-ru-en.txt.gz"]], load: (raw) => this.translationsRuEn = buildIndex(raw) },
       { name: "yo", variants: [["yo.txt.gz"]], load: (raw) => this.parseYo(raw) },
+      { name: "styles", variants: [["styles.txt.gz"]], load: (raw) => this.styles = buildIndex(raw) },
+      { name: "homophones", variants: [["homophones.txt.gz"]], load: (raw) => this.homophones = buildIndex(raw) },
+      { name: "relations", variants: [["relations.txt.gz"]], load: (raw) => this.relations = buildIndex(raw) },
+      { name: "grammar", variants: [["grammar.txt.gz"]], load: (raw) => this.grammar = buildIndex(raw) },
       { name: "generator", variants: [["generator.txt.gz"]], load: (raw) => this.gen = this.parseGenerator(raw) }
     ];
   }
@@ -611,7 +628,9 @@ const RhymeDict = class {
   /** Имена шардов, которых не хватает: считается после загрузки, показывается в настройках. */
   async refreshMissing() {
     const inv = await this.inventory(true);
-    this.missingShards = inv.filter((s) => !s.present || s.broken).map((s) => s.name);
+    // Старая база без дополнений полностью работоспособна.
+    const extended = inv.some(s => WIKI_EXTRAS.has(s.name) && s.present);
+    this.missingShards = inv.filter(s => s.broken || (!s.present && (extended || !WIKI_EXTRAS.has(s.name)))).map(s => s.name);
     return this.missingShards;
   }
   /** Ёфикация ввода: е-написание -> однозначная ё-версия. */
@@ -682,6 +701,17 @@ const RhymeDict = class {
     // без этой вкладки. Но файл, который лежит и не читается, — это поломка, а не «нет
     // такого раздела»: такой шард запоминаем, настройки показывают его отдельной строкой
     this.badShards.clear();
+    this.grammar = null;
+    this.relations = null;
+    for (const name of ["senses","pronunciation"] as const) {
+      this[name] = null;
+      if (this.hasBlocks(name)) continue;
+      const raw = await this.readGz(name + ".blk.gz");
+      if (raw) this[name] = buildIndex(raw);
+      else if (await this.fileSize(this.dictPath(name + ".blk.gz")) !== null) this.badShards.add(name);
+    }
+    this.homophones = null;
+    this.styles = null;
     for (const spec of this.shardSpecs()) {
       if (spec.required || spec.heavy || !spec.load)
         continue;
@@ -1044,6 +1074,44 @@ const RhymeDict = class {
         return viaLemma;
     }
     return "";
+  }
+  // Индекс слова без перехода к лемме. Ударения леммы и формы могут отличаться.
+  valueAt(index: TextIndex | null, word: string) {
+    return index ? findLine(index, word + "\t")?.slice(word.length + 1) || "" : "";
+  }
+  grammarOf(entry: Pick<RhymeEntry, "word" | "p" | "s">) {
+    const masks: number[] = [];
+    if (!this.grammar || !["n","v","a"].includes(entry.p)) return masks;
+    const word = entry.word.split(" ", 1)[0];
+    const append = (w: string) => {
+      const text = this.valueAt(this.grammar, w);
+      if (!text) return;
+      for (const row of text.split("|")) {
+        if (row[0] !== entry.p) continue;
+        const [stress, code] = row.slice(1).split(":");
+        if (w === word && +stress >= 0 && +stress !== entry.s) continue;
+        masks.push(parseInt(code, 36));
+      }
+    };
+    append(word);
+    if (!masks.length) for (const lm of this.lemmasOf(word).slice(0, 2)) append(lm);
+    return masks;
+  }
+  stylesOf(word: string, stress: number) {
+    word = word.split(" ", 1)[0];
+    const own = this.valueAt(this.styles, word);
+    let rows = own;
+    if (!rows) for (const lemma of this.lemmasOf(word).slice(0,2)) {
+      rows = this.valueAt(this.styles, lemma);
+      if (rows) break;
+    }
+    if (!rows) return 0;
+    let mask = 0;
+    for (const row of rows.split("|")) {
+      const [s, flags] = row.split(":");
+      if (!own || +s < 0 || +s === stress) mask |= +flags;
+    }
+    return mask;
   }
   /** Тональность слова: p светлое, n тёмное, u нейтральное, "" — не размечено. */
   sentimentOf(word: string) {
@@ -1452,6 +1520,31 @@ const RhymeDict = class {
       return null;
     return { lemma: names.join(", "), groups: groups.slice(0, maxGroups) };
   }
+  async pronunciationFor(word: string): Promise<Pronunciation[]> {
+    const line = await this.shardLine("pronunciation", this.pronunciation, word + "\t");
+    if (!line) return [];
+    try {
+      const rows: Pronunciation[] = JSON.parse(line.slice(word.length + 1));
+      return rows.filter(r => Array.isArray(r) && typeof r[1] === "string");
+    } catch { return []; }
+  }
+  async readingFor(word: string): Promise<Reading> {
+    const empty: Reading = { articles: [], lemma: null };
+    if (!this.senses && !this.hasBlocks("senses")) return empty;
+    const synonym = this.synonymsFor(word);
+    const lemma = synonym?.lemma;
+    const keys = lemma && !lemma.includes(",") ? [word, lemma] : [word];
+    for (const key of keys) {
+      const line = await this.shardLine("senses", this.senses, key + "\t");
+      if (!line) continue;
+      try {
+        const articles: Article[] = JSON.parse(line.slice(key.length + 1));
+        if (Array.isArray(articles) && articles.every(a => Array.isArray(a?.senses)))
+          return { articles, lemma: key === word ? null : key };
+      } catch { /* Старая плоская выдача остаётся доступна. */ }
+    }
+    return empty;
+  }
   /** Синонимы: Викисловарь + Абрамов/АОТ. */
   synonymsFor(word: string) {
     return this.resolveGroups((w) => this.groupsAt(this.syns, w), word, 10);
@@ -1492,7 +1585,41 @@ const RhymeDict = class {
   relatedFor(word: string) {
     return this.resolveGroups((w) => this.groupsAt(this.related, w), word, 1);
   }
-  /** Метаграммы — слова, отличающиеся одной буквой (Викисловарь): хлеб → Глеб, хлев. */
+  /** Омофоны относятся к конкретному произношению, без перехода к лемме. */
+  homophonesFor(word: string, stress: number | null): Synonyms | null {
+    const declared = new Set<string>(), inferred = new Set<string>();
+    for (const row of this.valueAt(this.homophones, word).split("|")) {
+      const [s, other] = row.split(":");
+      if (!other || (stress !== null && +s !== stress)) continue;
+      if (other.startsWith("?")) inferred.add(other.slice(1));
+      else declared.add(other);
+    }
+    for (const w of declared) inferred.delete(w);
+    const groups = [[...declared], [...inferred]];
+    return declared.size || inferred.size ? {lemma: null, groups} : null;
+  }
+  relationsFor(word: string, stress: number | null) {
+    type Kind = "meronyms" | "holonyms" | "coordinate_terms";
+    type Row = { key: Kind; items: string[]; s: number; gloss: string };
+    const out = new Map<Kind, Synonyms>();
+    if (!this.relations) return out;
+    for (const key of [word, ...this.lemmasOf(word).slice(0, 2)]) {
+      const text = this.valueAt(this.relations, key);
+      if (!text) continue;
+      let rows: Row[];
+      try { rows = JSON.parse(text); } catch { continue; }
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        if (key === word && stress !== null && row.s >= 0 && row.s !== stress) continue;
+        if (!out.has(row.key)) out.set(row.key, {lemma: key === word ? null : key, groups: [], labels: []});
+        const part = out.get(row.key);
+        part.groups.push(row.items);
+        part.labels.push(row.gloss);
+      }
+      break;
+    }
+    return out;
+  }
   metagramsFor(word: string) {
     return this.resolveGroups((w) => this.groupsAt(this.metagrams, w), word, 1);
   }
