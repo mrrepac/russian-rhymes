@@ -1,7 +1,7 @@
 {
   "id": "russian-rhymes",
   "name": "Russian Rhymes",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "minAppVersion": "1.7.2",
   "description": "Offline Russian rhyming dictionary: rhymes, stress marks and synonyms for words and phrases. Press Ctrl+C twice to search.",
   "author": "mrrepac",

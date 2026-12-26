@@ -88,11 +88,12 @@ export const grammarFields = [
 
 export function validGrammar(mask: number, pos: string) {
   if (!Number.isInteger(mask) || mask < 1 || mask >= (1 << 19)) return 0;
-  let selected = pos;
+  // pos может содержать несколько кодов, но признаки относятся к одной части речи.
+  let selected = "";
   for (const field of grammarFields) {
     const flags = mask & field.mask;
     if (!flags) continue;
-    if ((flags & (flags - 1)) || (selected && selected !== field.pos)) return 0;
+    if ((flags & (flags - 1)) || (pos && !pos.includes(field.pos)) || (selected && selected !== field.pos)) return 0;
     selected = field.pos;
   }
   return mask;

@@ -54,7 +54,9 @@ const POS_LABEL = (): Record<string, string> => ({
   i: t("posI"),
   x: ""
 });
-const lexCat = (f: number) => f >= 5 ? 0 : f >= 3 ? 1 : f >= 1 ? 2 : 3;
+// Частотные разряды словаря: 6+, 5, 4, 3, 1–2 и 0 (нет частоты).
+const lexCat = (f: number) => f >= 6 ? 0 : f >= 5 ? 1 : f >= 4 ? 2 : f >= 3 ? 3 : f >= 1 ? 4 : 5;
+const lexLabels = () => [t("lexBase"), t("lexDaily"), t("lexFreq"), t("lexCommon"), t("lexLess"), t("lexRare")];
 /**
  * Клаузула: сколько слогов в окончании, считая от ударного. s — индекс ударной гласной
  * в слове, поэтому это просто число гласных в хвосте. 1 — мужская (дом, окно), 2 —
@@ -169,7 +171,12 @@ const SEM_ABSTRACT_ALL = "-";
 const PAGE = 50;
 const PAGE_MORE = 200;
 // допустимые значения запоминаемых фильтров — data.json правят и руками
-const POS_KEYS = ["", "n", "v", "a", "d", "i"];
+const POS_KEYS = ["n", "v", "a", "d", "i", "x"];
+function normalizePos(value: string) {
+  if (!value || typeof value !== "string" || [...value].some(k => !POS_KEYS.includes(k))) return "";
+  const keys = POS_KEYS.filter(k => value.includes(k));
+  return keys.length === POS_KEYS.length ? "" : keys.join("");
+}
 const KIND_KEYS = ["all", "exact", "near", "compound", "conson", "asson", "allit"];
 const MOOD_FILTER_KEYS = ["", ...MOOD_KEYS];
 const SEM_FILTER_KEYS = ["", SEM_CONCRETE_ALL, SEM_ABSTRACT_ALL, ...SEM_KEYS];
@@ -252,7 +259,7 @@ const RhymesView = class extends ItemView {
   grammarMap = new Map<RhymeEntry, number[]>();
   styleFilter = 0;
   styleMap = new Map<RhymeEntry, number>();
-  posFilter: string; // '' = все
+  posFilter: string; // разрешённые коды без разделителя, '' = все
   moodFilter: string; // '' = все, иначе код из MOOD_KEYS
   moodOn: string; // он же действующий: '' там, где капсулы нет (см. renderSoundResults)
   semFilter: string; // '' = все, '+' конкретное, '-' абстрактное, иначе код из SEM_KEYS
@@ -917,10 +924,10 @@ const RhymesView = class extends ItemView {
     this.relations.forEach(add);
     this.relatedWords = set;
   }
-  passesFilter(e: RhymeEntry, skip?: "style" | "grammar") {
+  passesFilter(e: RhymeEntry, skip?: "style" | "grammar" | "pos") {
     if (this.semanticOnly && !this.relatedWords.has(e.word))
       return false;
-    if (!this.plugin.settings.lexShow[lexCat(e.f)])
+    if (lexCat(e.f) >= this.plugin.settings.lexLevel)
       return false;
     if (this.sylFilter === 4 && e.syl < 4)
       return false;
@@ -931,9 +938,9 @@ const RhymesView = class extends ItemView {
       if (this.clausOn === 4 ? c < 4 : c !== this.clausOn)
         return false;
     }
-    if (this.posFilter && e.p !== this.posFilter)
+    if (skip !== "pos" && this.posFilter && !this.posFilter.includes(e.p))
       return false;
-    if (skip !== "grammar" && this.grammarFilter && this.plugin.dict.grammar && !this.matchesGrammar(e, this.grammarFilter))
+    if (skip !== "grammar" && skip !== "pos" && this.grammarFilter && this.plugin.dict.grammar && !this.matchesGrammar(e, this.grammarFilter))
       return false;
     if (skip !== "style" && this.styleFilter && this.plugin.dict.styles && !(this.styleMap.get(e) & this.styleFilter))
       return false;
@@ -1010,7 +1017,7 @@ const RhymesView = class extends ItemView {
     this.sylFilter = Number.isInteger(s.filterSyl) && s.filterSyl >= 0 && s.filterSyl <= 4 ? s.filterSyl : 0;
     this.clausFilter = Number.isInteger(s.filterClaus) && s.filterClaus >= 0 && s.filterClaus <= 4 ? s.filterClaus : 0;
     this.styleFilter = t("styleNames").split("|").some((_, i) => 1 << i === s.filterStyle) ? s.filterStyle : 0;
-    this.posFilter = POS_KEYS.includes(s.filterPos) ? s.filterPos : "";
+    this.posFilter = normalizePos(s.filterPos);
     this.grammarFilter = validGrammar(s.filterGrammar, this.posFilter);
     // data.json правят руками, поэтому вид созвучия сверяем со списком, а не верим на слово
     const isKind = (v: string): v is SoundKind => KIND_KEYS.includes(v);
@@ -1626,13 +1633,153 @@ const RhymesView = class extends ItemView {
     };
     append(0);
   }
-  /** Пилюли строгости + фильтры + список рифм. Зовётся заново при любом клике по фильтру. */
+  /** Шкалу и флажки оставляем в DOM при пересчёте, чтобы не терять перетаскивание и фокус. */
   renderSoundResults() {
-    let _a, _b;
     const host = this.resultsHost;
-    if (!host)
-      return;
+    if (!host) return;
     host.empty();
+    const controls = host.createDiv({ cls: "rr-filters" });
+    const results = host.createDiv({ cls: "rr-filtered" });
+    const refresh = () => {
+      this.shown = PAGE;
+      this.sectionShown = {};
+      redraw();
+    };
+    this.renderLexScale(controls, refresh);
+    const updatePos = this.renderPosChoices(controls, refresh);
+    const bar = controls.createDiv({ cls: "rr-extra-filters" });
+    const redraw = () => {
+      bar.empty();
+      results.empty();
+      this.renderFilteredResults(results, bar);
+      updatePos();
+    };
+    redraw();
+  }
+  renderLexScale(parent: HTMLElement, refresh: () => void) {
+    const labels = lexLabels();
+    const box = parent.createDiv({ cls: "rr-lex-scale" });
+    box.createSpan({ text: t("filterLex") });
+    const track = box.createDiv({ cls: "rr-lex-track" });
+    const ticks = track.createDiv({ cls: "rr-lex-ticks", attr: { "aria-hidden": "true" } });
+    const marks = labels.map(() => ticks.createSpan());
+    const slider = track.createEl("input", { cls: "rr-lex-slider", type: "range",
+      attr: { min: "1", max: String(labels.length), step: "1", "aria-label": t("filterLex") } });
+    const current = box.createSpan({ cls: "rr-lex-current" });
+    const paint = (level: number) => {
+      const step = level + "/" + labels.length;
+      current.setText(step);
+      slider.title = box.title = labels[level - 1] + " · " + step;
+      slider.setAttr("aria-valuetext", slider.title);
+      marks.forEach((mark, i) => mark.toggleClass("is-filled", i < level - 1));
+    };
+    slider.value = String(this.plugin.settings.lexLevel);
+    paint(this.plugin.settings.lexLevel);
+    slider.addEventListener("input", () => {
+      const level = Number(slider.value);
+      if (level === this.plugin.settings.lexLevel) return;
+      this.plugin.settings.lexLevel = level;
+      paint(level);
+      refresh();
+    });
+    slider.addEventListener("change", () => void this.plugin.saveSettings());
+  }
+  renderPosChoices(parent: HTMLElement, refresh: () => void) {
+    const trigger = parent.createEl("button", { cls: "rr-fbtn rr-pos-toggle", type: "button",
+      attr: { "aria-haspopup": "dialog", "aria-expanded": "false" } });
+    const summary = trigger.createSpan({ cls: "rr-fbtn-label" });
+    setIcon(trigger.createSpan({ cls: "rr-fbtn-chev" }), "chevron-down");
+    const box = parent.createDiv({ cls: "rr-pos-choices", attr: { role: "dialog", "aria-label": t("filterPos") } });
+    const expanded = (open: boolean) => trigger.setAttr("aria-expanded", String(open));
+    // Нативное окно не обрезается границами панели и само закрывается по Escape и клику снаружи.
+    const native = typeof box.showPopover === "function";
+    if (native) {
+      box.popover = "auto";
+      trigger.popoverTargetElement = box;
+      box.addEventListener("beforetoggle", (event: ToggleEvent) => {
+        const open = event.newState === "open";
+        expanded(open);
+        if (!open) return;
+        const rect = trigger.getBoundingClientRect();
+        const above = box.win.innerHeight - rect.bottom < 270 && rect.top > box.win.innerHeight / 2;
+        const gap = (above ? box.win.innerHeight - rect.top : rect.bottom) + 4;
+        box.setCssProps({
+          "--rr-pos-left": rect.left + "px",
+          "--rr-pos-top": above ? "auto" : gap + "px",
+          "--rr-pos-bottom": above ? gap + "px" : "auto",
+          "--rr-pos-max": Math.max(1, box.win.innerHeight - gap - 8) + "px"
+        });
+      });
+    } else {
+      // Старые WebView без Popover API раскрывают список внутри панели.
+      box.hidden = true;
+      trigger.addEventListener("click", () => {
+        box.hidden = !box.hidden;
+        expanded(!box.hidden);
+      });
+      box.addEventListener("keydown", event => {
+        if (event.key === "Escape") close();
+      });
+    }
+    const close = () => {
+      if (native) box.hidePopover();
+      else box.hidden = true;
+      expanded(false);
+      trigger.focus();
+    };
+    const head = box.createDiv({ cls: "rr-filter-head" });
+    head.createSpan({ text: t("filterPos") });
+    const reset = head.createEl("button", { cls: "rr-pos-reset", text: t("posAll") });
+    const grid = box.createDiv({ cls: "rr-pos-grid" });
+    const labels = t("posLabels").split("|");
+    const short = t("posShort").split("|");
+    const choose = (keys: string) => {
+      this.posFilter = normalizePos(keys);
+      this.grammarFilter = validGrammar(this.grammarFilter, this.posFilter);
+      this.saveFilters();
+      refresh();
+    };
+    reset.addEventListener("click", () => { choose(""); close(); });
+    const rows = POS_KEYS.map((key, i) => {
+      const row = grid.createDiv({ cls: "rr-pos-option", attr: { "data-pos": key } });
+      const label = row.createEl("label");
+      const check = label.createEl("input", { type: "checkbox", attr: { "aria-label": labels[i] } });
+      label.createSpan({ text: labels[i] });
+      const count = label.createSpan({ cls: "rr-pos-count" });
+      const only = row.createEl("button", { cls: "rr-pos-only", text: t("posOnly"),
+        attr: { "aria-label": t("posOnly") + " " + labels[i].toLowerCase() } });
+      only.addEventListener("click", () => { choose(key); close(); });
+      check.addEventListener("change", () => {
+        const active = this.posFilter || POS_KEYS.join("");
+        choose(check.checked ? active + key : active.replace(key, ""));
+      });
+      return { key, row, check, count };
+    });
+    return () => {
+      const except = this.posFilter.length > POS_KEYS.length / 2;
+      const selected = short.filter((_, i) => this.posFilter.includes(POS_KEYS[i]) !== except);
+      const value = (except ? t("posExcept") + " " : "") + selected.join(", ").toLowerCase();
+      summary.setText(value || t("filterPos"));
+      trigger.toggleClass("is-set", !!value);
+      trigger.setAttr("aria-label", t("filterPos") + " · " + (value || t("posAll")));
+      // Считаем до выбора части речи. При смене на «Только» несовместимая
+      // грамматика сбросится, совместимые признаки останутся.
+      const counts = new Map<string, number>();
+      for (const e of this.soundList()) {
+        if (!this.passesFilter(e, "pos")) continue;
+        if (this.grammarFilter && this.plugin.dict.grammar && validGrammar(this.grammarFilter, e.p) && !this.matchesGrammar(e, this.grammarFilter)) continue;
+        counts.set(e.p, (counts.get(e.p) || 0) + 1);
+      }
+      reset.disabled = !this.posFilter;
+      for (const { key, row, check, count } of rows) {
+        check.checked = !this.posFilter || this.posFilter.includes(key);
+        row.toggleClass("is-excluded", !check.checked);
+        count.setText(String(counts.get(key) || 0));
+      }
+    };
+  }
+  renderFilteredResults(host: HTMLElement, bar: HTMLElement) {
+    let _a, _b;
     this.cancelCopyTimers();
     const kinds = this.availableKinds();
     this.soundKind = this.soundKindPref;
@@ -1679,9 +1826,7 @@ const RhymesView = class extends ItemView {
     }
     this.moodOn = moodOpts.some(([k]) => k === this.moodFilter) ? this.moodFilter : "";
     this.semOn = semOpts.some(([k]) => k === this.semFilter) ? this.semFilter : "";
-    const posLabel = L.pos;
     const list = this.filtered();
-    const bar = host.createDiv({ cls: "rr-filters" });
     if (kinds.length >= 2 || this.allitAll.length > 0) {
       const kindOpts: [SoundKind, string][] = [["all", t("kindAll")], ...kinds];
       if (this.allitAll.length > 0)
@@ -1755,41 +1900,7 @@ const RhymesView = class extends ItemView {
         }
       );
     }
-    // части речи — только те, что в списке есть, и с числом: междометий во всём словаре
-    // 202 штуки на 900 тысяч слов, и пункт «межд.» почти всегда обещал пустую выдачу.
-    // Липкий выбор из меню не выкидываем, даже если его тут нет: иначе фильтр молча
-    // перестал бы действовать при переходе к слову без глаголов
-    const posCounts = /* @__PURE__ */ new Map<string, number>();
-    for (const e of this.soundList())
-      posCounts.set(e.p, (posCounts.get(e.p) || 0) + 1);
-    const posOpts: [string, string][] = [["", t("filterAll")]];
-    for (const k of POS_KEYS) {
-      if (!k || !posLabel[k])
-        continue;
-      if (posCounts.has(k))
-        posOpts.push([k, `${posLabel[k]} (${posCounts.get(k)})`]);
-      else if (k === this.posFilter)
-        posOpts.push([k, `${posLabel[k]} (0)`]);
-    }
-    this.filterMenu(
-      bar,
-      t("filterPos"),
-      optLabel(posOpts, this.posFilter),
-      this.posFilter !== "",
-      (menu) => {
-        for (const [val, label] of posOpts) {
-          menu.addItem(
-            (it) => it.setTitle(label).setChecked(this.posFilter === val).onClick(() => {
-              this.posFilter = val;
-              this.grammarFilter = validGrammar(this.grammarFilter, val);
-              this.saveFilters();
-              this.renderSoundResults();
-            })
-          );
-        }
-      }
-    );
-    if (this.plugin.dict.grammar && grammarFields.some(f => !this.posFilter || f.pos === this.posFilter))
+    if (this.plugin.dict.grammar && grammarFields.some(f => !this.posFilter || this.posFilter.includes(f.pos)))
       this.renderGrammarFilter(bar);
     if (this.plugin.dict.styles) {
       const names = t("styleNames").split("|");
@@ -1836,25 +1947,6 @@ const RhymesView = class extends ItemView {
       });
       traitBtn.title = t("traitHint");
     }
-    const lexOpts: [number, string][] = L.lex.map((label, idx) => [idx, label]);
-    const lexOn = lexOpts.filter(([idx]) => this.plugin.settings.lexShow[idx]);
-    this.filterMenu(
-      bar,
-      t("filterLex"),
-      `${lexOn.length}/${lexOpts.length}`,
-      lexOn.length < lexOpts.length,
-      (menu) => {
-        for (const [idx, label] of lexOpts) {
-          menu.addItem(
-            (it) => it.setTitle(label).setChecked(this.plugin.settings.lexShow[idx]).onClick(() => {
-              this.plugin.settings.lexShow[idx] = !this.plugin.settings.lexShow[idx];
-              void this.plugin.saveSettings();
-              this.renderSoundResults();
-            })
-          );
-        }
-      }
-    );
     if (list.some((e) => this.relatedWords.has(e.word)) || this.semanticOnly) {
       const semBtn = bar.createEl("button", { cls: "rr-semtoggle" + (this.semanticOnly ? " is-active" : ""), text: t("semanticOnly") });
       semBtn.title = t("semanticHint");
@@ -1900,7 +1992,7 @@ const RhymesView = class extends ItemView {
   chipLabels(): ChipLabels {
     return {
       pos: POS_LABEL(),
-      lex: [t("lexBase"), t("lexFreq"), t("lexCommon"), t("lexRare")],
+      lex: lexLabels(),
       mood: MOOD_LABEL(),
       sem: SEM_LABEL(),
       hint: `${t("chipHint")} \xB7 ${insertHint()}${dragHint()}${stashHint()}`,
@@ -1912,7 +2004,7 @@ const RhymesView = class extends ItemView {
     const lc = lexCat(e.f);
     const related = this.relatedWords.has(e.word);
     const chip = container.createSpan({ cls: `rr-chip rr-lex${lc}` + (related ? " rr-related" : ""), text: markStress(e.word, e.s) });
-    // пометы показываем только подсказкой: цветом их не покажешь — четыре слоя лексики уже
+    // пометы показываем только подсказкой: цветом их не покажешь — слои лексики уже
     // заняли и фон, и насыщенность чипа. Незнакомый код пометы (шард новее плагина)
     // пропускаем, иначе в подсказке повисло бы «· undefined»
     const mood = L.mood[this.moodMap.get(e.word) || ""];
@@ -2006,7 +2098,7 @@ const RhymesView = class extends ItemView {
       const list = this.soundList().filter(e => this.passesFilter(e, "grammar")), labels = POS_LABEL();
       let prev = "";
       for (const {pos, start, count, mask} of grammarFields) {
-        if (this.posFilter && this.posFilter !== pos) continue;
+        if (this.posFilter && !this.posFilter.includes(pos)) continue;
         if (prev !== pos) {
           menu.addSeparator();
           menu.addItem(it => it.setTitle(labels[pos]).setIsLabel(true));
@@ -2025,8 +2117,8 @@ const RhymesView = class extends ItemView {
   }
   filterMenu(parent: HTMLElement, label: string, value: string, active: boolean, build: (menu: Menu) => void) {
     const btn = parent.createEl("button", { cls: "rr-fbtn" + (active ? " is-set" : "") });
-    btn.createSpan({ cls: "rr-fbtn-label", text: label + ":" });
-    btn.createSpan({ cls: "rr-fbtn-val", text: value });
+    btn.createSpan({ cls: "rr-fbtn-label", text: active ? label + ":" : label });
+    if (active) btn.createSpan({ cls: "rr-fbtn-val", text: value });
     setIcon(btn.createSpan({ cls: "rr-fbtn-chev" }), "chevron-down");
     btn.addEventListener("click", () => {
       const menu = new Menu();

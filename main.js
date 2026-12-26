@@ -7042,6 +7042,13 @@ var en = {
   filterAll: "all",
   resetFilters: "reset",
   resetFiltersHint: "Reset the filters \u2014 they are kept while you move from word to word",
+  lexDaily: "Everyday",
+  lexLess: "Uncommon",
+  posLabels: "Nouns|Verbs|Adjectives|Adverbs|Interjections|Other",
+  posShort: "Noun|Verb|Adj.|Adv.|Intj.|Other",
+  posOnly: "Only",
+  posAll: "All",
+  posExcept: "except",
   lexBase: "core",
   lexFreq: "frequent",
   lexCommon: "common",
@@ -7070,8 +7077,8 @@ var en = {
   clausH: "hyperdactylic",
   clausRhyme: "rhyme",
   clausHint: "how many syllables follow the stressed one",
-  filterPos: "part of speech",
-  filterLex: "vocabulary",
+  filterPos: "Parts of speech",
+  filterLex: "Vocabulary",
   semanticOnly: "meaning",
   semanticHint: "Show only rhymes related in meaning (synonyms, associations, kin)",
   relatedHint: "related in meaning",
@@ -7321,6 +7328,13 @@ var ru = {
   filterAll: "\u0432\u0441\u0435",
   resetFilters: "\u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C",
   resetFiltersHint: "\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440\u044B \u2014 \u043E\u043D\u0438 \u0434\u0435\u0440\u0436\u0430\u0442\u0441\u044F, \u043F\u043E\u043A\u0430 \u0432\u044B \u043F\u0435\u0440\u0435\u0445\u043E\u0434\u0438\u0442\u0435 \u043E\u0442 \u0441\u043B\u043E\u0432\u0430 \u043A \u0441\u043B\u043E\u0432\u0443",
+  lexDaily: "\u041F\u043E\u0432\u0441\u0435\u0434\u043D\u0435\u0432\u043D\u0430\u044F",
+  lexLess: "\u041D\u0435\u0447\u0430\u0441\u0442\u0430\u044F",
+  posLabels: "\u0421\u0443\u0449\u0435\u0441\u0442\u0432\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435|\u0413\u043B\u0430\u0433\u043E\u043B\u044B|\u041F\u0440\u0438\u043B\u0430\u0433\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0435|\u041D\u0430\u0440\u0435\u0447\u0438\u044F|\u041C\u0435\u0436\u0434\u043E\u043C\u0435\u0442\u0438\u044F|\u0414\u0440\u0443\u0433\u0438\u0435",
+  posShort: "\u0421\u0443\u0449.|\u0413\u043B.|\u041F\u0440\u0438\u043B.|\u041D\u0430\u0440\u0435\u0447.|\u041C\u0435\u0436\u0434.|\u0414\u0440.",
+  posOnly: "\u0422\u043E\u043B\u044C\u043A\u043E",
+  posAll: "\u0412\u0441\u0435",
+  posExcept: "\u0431\u0435\u0437",
   lexBase: "\u0431\u0430\u0437\u043E\u0432\u0430\u044F",
   lexFreq: "\u0447\u0430\u0441\u0442\u043E\u0442\u043D\u0430\u044F",
   lexCommon: "\u043E\u0431\u044B\u0447\u043D\u0430\u044F",
@@ -7349,8 +7363,8 @@ var ru = {
   clausH: "\u0433\u0438\u043F\u0435\u0440\u0434\u0430\u043A\u0442\u0438\u043B\u0438\u0447\u0435\u0441\u043A\u0430\u044F",
   clausRhyme: "\u0440\u0438\u0444\u043C\u0430",
   clausHint: "\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u0441\u043B\u043E\u0433\u043E\u0432 \u043F\u043E\u0441\u043B\u0435 \u0443\u0434\u0430\u0440\u043D\u043E\u0433\u043E",
-  filterPos: "\u0447\u0430\u0441\u0442\u044C \u0440\u0435\u0447\u0438",
-  filterLex: "\u043B\u0435\u043A\u0441\u0438\u043A\u0430",
+  filterPos: "\u0427\u0430\u0441\u0442\u0438 \u0440\u0435\u0447\u0438",
+  filterLex: "\u041B\u0435\u043A\u0441\u0438\u043A\u0430",
   semanticOnly: "\u043F\u043E \u0441\u043C\u044B\u0441\u043B\u0443",
   semanticHint: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0442\u043E\u043B\u044C\u043A\u043E \u0440\u0438\u0444\u043C\u044B, \u0431\u043B\u0438\u0437\u043A\u0438\u0435 \u043F\u043E \u0441\u043C\u044B\u0441\u043B\u0443 (\u0441\u0438\u043D\u043E\u043D\u0438\u043C\u044B, \u0430\u0441\u0441\u043E\u0446\u0438\u0430\u0446\u0438\u0438, \u0440\u043E\u0434\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0435)",
   relatedHint: "\u0431\u043B\u0438\u0437\u043A\u043E \u043F\u043E \u0441\u043C\u044B\u0441\u043B\u0443",
@@ -7556,11 +7570,11 @@ var grammarFields = [
 ].map((field) => ({ ...field, mask: (1 << field.count) - 1 << field.start }));
 function validGrammar(mask, pos) {
   if (!Number.isInteger(mask) || mask < 1 || mask >= 1 << 19) return 0;
-  let selected = pos;
+  let selected = "";
   for (const field of grammarFields) {
     const flags = mask & field.mask;
     if (!flags) continue;
-    if (flags & flags - 1 || selected && selected !== field.pos) return 0;
+    if (flags & flags - 1 || pos && !pos.includes(field.pos) || selected && selected !== field.pos) return 0;
     selected = field.pos;
   }
   return mask;
@@ -7579,7 +7593,8 @@ var POS_LABEL = () => ({
   i: t("posI"),
   x: ""
 });
-var lexCat = (f) => f >= 5 ? 0 : f >= 3 ? 1 : f >= 1 ? 2 : 3;
+var lexCat = (f) => f >= 6 ? 0 : f >= 5 ? 1 : f >= 4 ? 2 : f >= 3 ? 3 : f >= 1 ? 4 : 5;
+var lexLabels = () => [t("lexBase"), t("lexDaily"), t("lexFreq"), t("lexCommon"), t("lexLess"), t("lexRare")];
 var clausulaOf = (word, s) => countSyllables(word.slice(s));
 var clausula = (e) => clausulaOf(e.word, e.s);
 function shardTitle(name) {
@@ -7671,7 +7686,12 @@ var SEM_CONCRETE_ALL = "+";
 var SEM_ABSTRACT_ALL = "-";
 var PAGE = 50;
 var PAGE_MORE = 200;
-var POS_KEYS = ["", "n", "v", "a", "d", "i"];
+var POS_KEYS = ["n", "v", "a", "d", "i", "x"];
+function normalizePos(value) {
+  if (!value || typeof value !== "string" || [...value].some((k) => !POS_KEYS.includes(k))) return "";
+  const keys = POS_KEYS.filter((k) => value.includes(k));
+  return keys.length === POS_KEYS.length ? "" : keys.join("");
+}
 var KIND_KEYS = ["all", "exact", "near", "compound", "conson", "asson", "allit"];
 var MOOD_FILTER_KEYS = ["", ...MOOD_KEYS];
 var SEM_FILTER_KEYS = ["", SEM_CONCRETE_ALL, SEM_ABSTRACT_ALL, ...SEM_KEYS];
@@ -8298,7 +8318,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
   passesFilter(e, skip) {
     if (this.semanticOnly && !this.relatedWords.has(e.word))
       return false;
-    if (!this.plugin.settings.lexShow[lexCat(e.f)])
+    if (lexCat(e.f) >= this.plugin.settings.lexLevel)
       return false;
     if (this.sylFilter === 4 && e.syl < 4)
       return false;
@@ -8309,9 +8329,9 @@ var RhymesView = class extends import_obsidian4.ItemView {
       if (this.clausOn === 4 ? c < 4 : c !== this.clausOn)
         return false;
     }
-    if (this.posFilter && e.p !== this.posFilter)
+    if (skip !== "pos" && this.posFilter && !this.posFilter.includes(e.p))
       return false;
-    if (skip !== "grammar" && this.grammarFilter && this.plugin.dict.grammar && !this.matchesGrammar(e, this.grammarFilter))
+    if (skip !== "grammar" && skip !== "pos" && this.grammarFilter && this.plugin.dict.grammar && !this.matchesGrammar(e, this.grammarFilter))
       return false;
     if (skip !== "style" && this.styleFilter && this.plugin.dict.styles && !(this.styleMap.get(e) & this.styleFilter))
       return false;
@@ -8388,7 +8408,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.sylFilter = Number.isInteger(s.filterSyl) && s.filterSyl >= 0 && s.filterSyl <= 4 ? s.filterSyl : 0;
     this.clausFilter = Number.isInteger(s.filterClaus) && s.filterClaus >= 0 && s.filterClaus <= 4 ? s.filterClaus : 0;
     this.styleFilter = t("styleNames").split("|").some((_, i) => 1 << i === s.filterStyle) ? s.filterStyle : 0;
-    this.posFilter = POS_KEYS.includes(s.filterPos) ? s.filterPos : "";
+    this.posFilter = normalizePos(s.filterPos);
     this.grammarFilter = validGrammar(s.filterGrammar, this.posFilter);
     const isKind = (v) => KIND_KEYS.includes(v);
     this.soundKindPref = isKind(s.filterKind) ? s.filterKind : "all";
@@ -8974,13 +8994,164 @@ var RhymesView = class extends import_obsidian4.ItemView {
     };
     append(0);
   }
-  /** Пилюли строгости + фильтры + список рифм. Зовётся заново при любом клике по фильтру. */
+  /** Шкалу и флажки оставляем в DOM при пересчёте, чтобы не терять перетаскивание и фокус. */
   renderSoundResults() {
-    let _a2, _b2;
     const host = this.resultsHost;
-    if (!host)
-      return;
+    if (!host) return;
     host.empty();
+    const controls = host.createDiv({ cls: "rr-filters" });
+    const results = host.createDiv({ cls: "rr-filtered" });
+    const refresh = () => {
+      this.shown = PAGE;
+      this.sectionShown = {};
+      redraw();
+    };
+    this.renderLexScale(controls, refresh);
+    const updatePos = this.renderPosChoices(controls, refresh);
+    const bar = controls.createDiv({ cls: "rr-extra-filters" });
+    const redraw = () => {
+      bar.empty();
+      results.empty();
+      this.renderFilteredResults(results, bar);
+      updatePos();
+    };
+    redraw();
+  }
+  renderLexScale(parent, refresh) {
+    const labels = lexLabels();
+    const box = parent.createDiv({ cls: "rr-lex-scale" });
+    box.createSpan({ text: t("filterLex") });
+    const track = box.createDiv({ cls: "rr-lex-track" });
+    const ticks = track.createDiv({ cls: "rr-lex-ticks", attr: { "aria-hidden": "true" } });
+    const marks = labels.map(() => ticks.createSpan());
+    const slider = track.createEl("input", {
+      cls: "rr-lex-slider",
+      type: "range",
+      attr: { min: "1", max: String(labels.length), step: "1", "aria-label": t("filterLex") }
+    });
+    const current = box.createSpan({ cls: "rr-lex-current" });
+    const paint = (level) => {
+      const step = level + "/" + labels.length;
+      current.setText(step);
+      slider.title = box.title = labels[level - 1] + " \xB7 " + step;
+      slider.setAttr("aria-valuetext", slider.title);
+      marks.forEach((mark, i) => mark.toggleClass("is-filled", i < level - 1));
+    };
+    slider.value = String(this.plugin.settings.lexLevel);
+    paint(this.plugin.settings.lexLevel);
+    slider.addEventListener("input", () => {
+      const level = Number(slider.value);
+      if (level === this.plugin.settings.lexLevel) return;
+      this.plugin.settings.lexLevel = level;
+      paint(level);
+      refresh();
+    });
+    slider.addEventListener("change", () => void this.plugin.saveSettings());
+  }
+  renderPosChoices(parent, refresh) {
+    const trigger = parent.createEl("button", {
+      cls: "rr-fbtn rr-pos-toggle",
+      type: "button",
+      attr: { "aria-haspopup": "dialog", "aria-expanded": "false" }
+    });
+    const summary = trigger.createSpan({ cls: "rr-fbtn-label" });
+    (0, import_obsidian4.setIcon)(trigger.createSpan({ cls: "rr-fbtn-chev" }), "chevron-down");
+    const box = parent.createDiv({ cls: "rr-pos-choices", attr: { role: "dialog", "aria-label": t("filterPos") } });
+    const expanded = (open) => trigger.setAttr("aria-expanded", String(open));
+    const native = typeof box.showPopover === "function";
+    if (native) {
+      box.popover = "auto";
+      trigger.popoverTargetElement = box;
+      box.addEventListener("beforetoggle", (event) => {
+        const open = event.newState === "open";
+        expanded(open);
+        if (!open) return;
+        const rect = trigger.getBoundingClientRect();
+        const above = box.win.innerHeight - rect.bottom < 270 && rect.top > box.win.innerHeight / 2;
+        const gap = (above ? box.win.innerHeight - rect.top : rect.bottom) + 4;
+        box.setCssProps({
+          "--rr-pos-left": rect.left + "px",
+          "--rr-pos-top": above ? "auto" : gap + "px",
+          "--rr-pos-bottom": above ? gap + "px" : "auto",
+          "--rr-pos-max": Math.max(1, box.win.innerHeight - gap - 8) + "px"
+        });
+      });
+    } else {
+      box.hidden = true;
+      trigger.addEventListener("click", () => {
+        box.hidden = !box.hidden;
+        expanded(!box.hidden);
+      });
+      box.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") close();
+      });
+    }
+    const close = () => {
+      if (native) box.hidePopover();
+      else box.hidden = true;
+      expanded(false);
+      trigger.focus();
+    };
+    const head = box.createDiv({ cls: "rr-filter-head" });
+    head.createSpan({ text: t("filterPos") });
+    const reset = head.createEl("button", { cls: "rr-pos-reset", text: t("posAll") });
+    const grid = box.createDiv({ cls: "rr-pos-grid" });
+    const labels = t("posLabels").split("|");
+    const short = t("posShort").split("|");
+    const choose = (keys) => {
+      this.posFilter = normalizePos(keys);
+      this.grammarFilter = validGrammar(this.grammarFilter, this.posFilter);
+      this.saveFilters();
+      refresh();
+    };
+    reset.addEventListener("click", () => {
+      choose("");
+      close();
+    });
+    const rows = POS_KEYS.map((key, i) => {
+      const row = grid.createDiv({ cls: "rr-pos-option", attr: { "data-pos": key } });
+      const label = row.createEl("label");
+      const check = label.createEl("input", { type: "checkbox", attr: { "aria-label": labels[i] } });
+      label.createSpan({ text: labels[i] });
+      const count = label.createSpan({ cls: "rr-pos-count" });
+      const only = row.createEl("button", {
+        cls: "rr-pos-only",
+        text: t("posOnly"),
+        attr: { "aria-label": t("posOnly") + " " + labels[i].toLowerCase() }
+      });
+      only.addEventListener("click", () => {
+        choose(key);
+        close();
+      });
+      check.addEventListener("change", () => {
+        const active = this.posFilter || POS_KEYS.join("");
+        choose(check.checked ? active + key : active.replace(key, ""));
+      });
+      return { key, row, check, count };
+    });
+    return () => {
+      const except = this.posFilter.length > POS_KEYS.length / 2;
+      const selected = short.filter((_, i) => this.posFilter.includes(POS_KEYS[i]) !== except);
+      const value = (except ? t("posExcept") + " " : "") + selected.join(", ").toLowerCase();
+      summary.setText(value || t("filterPos"));
+      trigger.toggleClass("is-set", !!value);
+      trigger.setAttr("aria-label", t("filterPos") + " \xB7 " + (value || t("posAll")));
+      const counts = /* @__PURE__ */ new Map();
+      for (const e of this.soundList()) {
+        if (!this.passesFilter(e, "pos")) continue;
+        if (this.grammarFilter && this.plugin.dict.grammar && validGrammar(this.grammarFilter, e.p) && !this.matchesGrammar(e, this.grammarFilter)) continue;
+        counts.set(e.p, (counts.get(e.p) || 0) + 1);
+      }
+      reset.disabled = !this.posFilter;
+      for (const { key, row, check, count } of rows) {
+        check.checked = !this.posFilter || this.posFilter.includes(key);
+        row.toggleClass("is-excluded", !check.checked);
+        count.setText(String(counts.get(key) || 0));
+      }
+    };
+  }
+  renderFilteredResults(host, bar) {
+    let _a2, _b2;
     this.cancelCopyTimers();
     const kinds = this.availableKinds();
     this.soundKind = this.soundKindPref;
@@ -9015,9 +9186,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
     }
     this.moodOn = moodOpts.some(([k]) => k === this.moodFilter) ? this.moodFilter : "";
     this.semOn = semOpts.some(([k]) => k === this.semFilter) ? this.semFilter : "";
-    const posLabel = L.pos;
     const list = this.filtered();
-    const bar = host.createDiv({ cls: "rr-filters" });
     if (kinds.length >= 2 || this.allitAll.length > 0) {
       const kindOpts = [["all", t("kindAll")], ...kinds];
       if (this.allitAll.length > 0)
@@ -9088,37 +9257,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
         }
       );
     }
-    const posCounts = /* @__PURE__ */ new Map();
-    for (const e of this.soundList())
-      posCounts.set(e.p, (posCounts.get(e.p) || 0) + 1);
-    const posOpts = [["", t("filterAll")]];
-    for (const k of POS_KEYS) {
-      if (!k || !posLabel[k])
-        continue;
-      if (posCounts.has(k))
-        posOpts.push([k, `${posLabel[k]} (${posCounts.get(k)})`]);
-      else if (k === this.posFilter)
-        posOpts.push([k, `${posLabel[k]} (0)`]);
-    }
-    this.filterMenu(
-      bar,
-      t("filterPos"),
-      optLabel(posOpts, this.posFilter),
-      this.posFilter !== "",
-      (menu) => {
-        for (const [val, label] of posOpts) {
-          menu.addItem(
-            (it) => it.setTitle(label).setChecked(this.posFilter === val).onClick(() => {
-              this.posFilter = val;
-              this.grammarFilter = validGrammar(this.grammarFilter, val);
-              this.saveFilters();
-              this.renderSoundResults();
-            })
-          );
-        }
-      }
-    );
-    if (this.plugin.dict.grammar && grammarFields.some((f) => !this.posFilter || f.pos === this.posFilter))
+    if (this.plugin.dict.grammar && grammarFields.some((f) => !this.posFilter || this.posFilter.includes(f.pos)))
       this.renderGrammarFilter(bar);
     if (this.plugin.dict.styles) {
       const names = t("styleNames").split("|");
@@ -9163,25 +9302,6 @@ var RhymesView = class extends import_obsidian4.ItemView {
       });
       traitBtn.title = t("traitHint");
     }
-    const lexOpts = L.lex.map((label, idx) => [idx, label]);
-    const lexOn = lexOpts.filter(([idx]) => this.plugin.settings.lexShow[idx]);
-    this.filterMenu(
-      bar,
-      t("filterLex"),
-      `${lexOn.length}/${lexOpts.length}`,
-      lexOn.length < lexOpts.length,
-      (menu) => {
-        for (const [idx, label] of lexOpts) {
-          menu.addItem(
-            (it) => it.setTitle(label).setChecked(this.plugin.settings.lexShow[idx]).onClick(() => {
-              this.plugin.settings.lexShow[idx] = !this.plugin.settings.lexShow[idx];
-              void this.plugin.saveSettings();
-              this.renderSoundResults();
-            })
-          );
-        }
-      }
-    );
     if (list.some((e) => this.relatedWords.has(e.word)) || this.semanticOnly) {
       const semBtn = bar.createEl("button", { cls: "rr-semtoggle" + (this.semanticOnly ? " is-active" : ""), text: t("semanticOnly") });
       semBtn.title = t("semanticHint");
@@ -9227,7 +9347,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
   chipLabels() {
     return {
       pos: POS_LABEL(),
-      lex: [t("lexBase"), t("lexFreq"), t("lexCommon"), t("lexRare")],
+      lex: lexLabels(),
       mood: MOOD_LABEL(),
       sem: SEM_LABEL(),
       hint: `${t("chipHint")} \xB7 ${insertHint()}${dragHint()}${stashHint()}`,
@@ -9327,7 +9447,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
       const list = this.soundList().filter((e) => this.passesFilter(e, "grammar")), labels = POS_LABEL();
       let prev = "";
       for (const { pos, start, count, mask } of grammarFields) {
-        if (this.posFilter && this.posFilter !== pos) continue;
+        if (this.posFilter && !this.posFilter.includes(pos)) continue;
         if (prev !== pos) {
           menu.addSeparator();
           menu.addItem((it) => it.setTitle(labels[pos]).setIsLabel(true));
@@ -9345,8 +9465,8 @@ var RhymesView = class extends import_obsidian4.ItemView {
   }
   filterMenu(parent, label, value, active, build) {
     const btn = parent.createEl("button", { cls: "rr-fbtn" + (active ? " is-set" : "") });
-    btn.createSpan({ cls: "rr-fbtn-label", text: label + ":" });
-    btn.createSpan({ cls: "rr-fbtn-val", text: value });
+    btn.createSpan({ cls: "rr-fbtn-label", text: active ? label + ":" : label });
+    if (active) btn.createSpan({ cls: "rr-fbtn-val", text: value });
     (0, import_obsidian4.setIcon)(btn.createSpan({ cls: "rr-fbtn-chev" }), "chevron-down");
     btn.addEventListener("click", () => {
       const menu = new import_obsidian4.Menu();
@@ -9964,7 +10084,7 @@ function convertDsl(data, type) {
 var DEFAULT_SETTINGS = {
   dictUpdates: "notify",
   doubleCopyMs: 400,
-  lexShow: [true, true, true, false],
+  lexLevel: 5,
   dictUrl: "https://github.com/mrrepac/russian-rhymes/releases/download/dict/",
   followCursor: false,
   filterSyl: 0,
@@ -10208,10 +10328,12 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, stored);
     if (typeof this.settings.dictUrl !== "string")
       this.settings.dictUrl = DEFAULT_SETTINGS.dictUrl;
-    if (!Array.isArray(stored.lexShow) || stored.lexShow.length !== 4)
-      this.settings.lexShow = [true, true, true, this.settings.showRare === true];
-    else
-      this.settings.lexShow = stored.lexShow.slice();
+    const old = stored.lexShow;
+    if (!Number.isInteger(stored.lexLevel) || stored.lexLevel < 1 || stored.lexLevel > 6) {
+      const last = Array.isArray(old) && old.length === 4 && old.every((v) => typeof v === "boolean") ? old.lastIndexOf(true) : -1;
+      this.settings.lexLevel = last >= 0 ? [2, 4, 5, 6][last] : stored.showRare === true ? 6 : DEFAULT_SETTINGS.lexLevel;
+    }
+    delete this.settings.lexShow;
     if (!["notify", "manual", "auto"].includes(this.settings.dictUpdates))
       this.settings.dictUpdates = "notify";
     delete this.settings.showRare;

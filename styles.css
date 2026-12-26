@@ -196,18 +196,227 @@
 }
 
 /* контейнер звукового раздела: перерисовывается один, не трогая шапку и вкладки */
-.rr-results {
+.rr-results,
+.rr-filtered {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-2);
+}
+
+.rr-results {
+  gap: 4px;
+}
+
+.rr-extra-filters {
+  display: contents;
+}
+
+.rr-lex-scale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--text-muted);
+}
+
+.rr-lex-current {
+  color: var(--text-accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.rr-lex-track {
+  --rr-thumb: 14px;
+  position: relative;
+  width: 98px;
+  height: 24px;
+  direction: ltr;
+}
+
+.rr-lex-ticks {
+  position: absolute;
+  inset: 50% calc(var(--rr-thumb) / 2) auto;
+  display: flex;
+  height: 4px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.rr-lex-ticks span {
+  position: relative;
+  flex: 1;
+  background: var(--background-modifier-border-hover);
+}
+
+.rr-lex-ticks span:last-child {
+  flex: 0;
+}
+
+.rr-lex-ticks span::before {
+  content: "";
+  position: absolute;
+  inset: -2px auto auto -4px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-radius: 50%;
+}
+
+.rr-lex-ticks span.is-filled {
+  background: var(--interactive-accent);
+}
+
+.rr-lex-track input.rr-lex-slider[type="range"] {
+  position: relative;
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.rr-lex-track input.rr-lex-slider::-webkit-slider-runnable-track {
+  height: var(--rr-thumb);
+  background: transparent;
+  box-shadow: none;
+}
+
+.rr-lex-track input.rr-lex-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--rr-thumb);
+  height: var(--rr-thumb);
+  margin: 0;
+  border: 2px solid var(--background-primary);
+  border-radius: 50%;
+  background: var(--interactive-accent);
+  box-shadow: 0 1px 3px var(--background-modifier-box-shadow);
+  cursor: grab;
+}
+
+.rr-lex-track input.rr-lex-slider:active::-webkit-slider-thumb {
+  cursor: grabbing;
+}
+
+.rr-pos-choices {
+  box-sizing: border-box;
+  width: min(284px, 100vw - 16px);
+  max-width: 100%;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  color: var(--text-normal);
+  background: var(--background-primary);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.rr-pos-choices[popover] {
+  position: fixed;
+  inset: var(--rr-pos-top) auto var(--rr-pos-bottom) clamp(8px, var(--rr-pos-left), 100vw - 292px);
+  max-height: var(--rr-pos-max);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: var(--shadow-s);
+}
+
+.rr-pos-choices .rr-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 4px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-weight: 600;
+}
+
+.rr-pos-option {
+  padding: 0 4px 0 6px;
+  border-radius: var(--radius-s);
+}
+
+.rr-pos-option:hover {
+  background: var(--background-modifier-hover);
+}
+
+.rr-pos-option,
+.rr-pos-option label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+}
+
+.rr-pos-option label {
+  flex: 1;
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--text-normal);
+}
+
+.rr-pos-option input[type="checkbox"] {
+  --checkbox-size: 14px;
+  flex-shrink: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.rr-pos-option.is-excluded label,
+.rr-pos-count {
+  color: var(--text-muted);
+}
+
+.rr-pos-count {
+  margin-left: auto;
+}
+
+.rr-pos-choices button:is(.rr-pos-only, .rr-pos-reset) {
+  height: auto;
+  min-height: 28px;
+  padding: 0 3px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.rr-pos-choices button.rr-pos-reset:enabled,
+.rr-pos-choices button.rr-pos-only:hover {
+  color: var(--text-accent);
+}
+
+.rr-pos-choices button:enabled:hover {
+  background: var(--background-modifier-hover);
+}
+
+.rr-pos-choices button:disabled {
+  cursor: default;
+}
+
+.rr-filters :is(button, input):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .rr-pos-option label,
+  .rr-pos-choices button:is(.rr-pos-only, .rr-pos-reset) { min-height: 36px; }
+  .rr-lex-track { --rr-thumb: 20px; height: 40px; }
 }
 
 .rr-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  /* группы без капсул разделяются отступом покрупнее (ряд/колонка) */
-  gap: var(--size-2-3) var(--size-4-3);
+  gap: 2px 5px;
   font-size: var(--font-ui-smaller);
 }
 
@@ -215,20 +424,21 @@
 .rr-count {
   margin-left: auto;
   padding-left: var(--size-4-1);
-  color: var(--text-faint);
+  color: var(--text-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 /* кнопка-меню фильтра «подпись: значение ▾» — компактная замена ряду пилюль */
-.rr-fbtn {
+.rr-fbtn,
+.rr-filters button.rr-fbtn {
   max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: var(--size-2-1);
   font-size: var(--font-ui-smaller);
   line-height: 1.6;
-  padding: 2px 6px;
+  padding: 2px 4px;
   border-radius: var(--radius-s);
   background: transparent;
   border: none;
@@ -239,23 +449,25 @@
   transition: background-color 0.12s ease;
 }
 
-.rr-fbtn:hover {
+.rr-fbtn:hover,
+.rr-filters button.rr-fbtn:hover {
   background: var(--background-modifier-hover);
 }
 
 .rr-fbtn-label {
-  color: var(--text-faint);
+  color: var(--text-muted);
   user-select: none;
 }
 
 .rr-fbtn-val {
   white-space: normal;
   overflow-wrap: anywhere;
-  color: var(--text-muted);
+  color: var(--text-normal);
   font-variant-numeric: tabular-nums;
 }
 
 /* фильтр не в дефолте — подсветить значение, чтобы было видно свёрнутым */
+.rr-pos-toggle.is-set .rr-fbtn-label,
 .rr-fbtn.is-set .rr-fbtn-val {
   color: var(--text-accent);
   font-weight: 600;
@@ -264,7 +476,7 @@
 .rr-fbtn-chev {
   display: inline-flex;
   align-items: center;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .rr-fbtn-chev svg {
@@ -273,7 +485,7 @@
 }
 
 /* тумблер «по смыслу» — рядом с фильтрами; активен = акцентная подложка */
-.rr-semtoggle {
+.rr-filters button.rr-semtoggle {
   font-size: var(--font-ui-smaller);
   line-height: 1.6;
   padding: 2px 9px;
@@ -287,19 +499,19 @@
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.rr-semtoggle:hover {
+.rr-filters button.rr-semtoggle:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-.rr-semtoggle.is-active,
-.rr-semtoggle.is-active:hover {
+.rr-filters button.rr-semtoggle.is-active,
+.rr-filters button.rr-semtoggle.is-active:hover {
   background: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
   border-color: var(--interactive-accent);
   color: var(--text-accent);
 }
 
-.is-phone .rr-semtoggle {
+.is-phone .rr-filters .rr-semtoggle {
   padding: var(--size-2-2) 11px;
 }
 
@@ -644,12 +856,12 @@
 }
 
 /* лексические слои читаются рамкой/цветом, не жирностью — иначе знак ударения плывёт:
-   базовая — лёгкая акцентная рамка, редкая — приглушённый серый, средние две без декора */
+   базовая — лёгкая акцентная рамка, редкая — приглушённый серый, средние без декора */
 .rr-chip.rr-lex0 {
   border-color: var(--interactive-accent);
 }
 
-.rr-chip.rr-lex3 {
+.rr-chip.rr-lex5 {
   color: var(--text-muted);
 }
 
@@ -1157,7 +1369,8 @@
   padding: var(--size-2-2) var(--size-4-2);
 }
 
-.is-phone .rr-fbtn {
+.is-phone .rr-fbtn,
+.is-phone .rr-filters .rr-fbtn {
   padding: var(--size-2-2) var(--size-2-3);
 }
 

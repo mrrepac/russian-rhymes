@@ -14,8 +14,8 @@ import { convertDsl } from "./dsl";
 /** Настройки плагина, как они лежат в data.json. */
 export interface RhymesSettings {
   doubleCopyMs: number; // 0 = выключено
-  /** Видимые лексические слои: [базовая, частотная, обычная, редкая]. */
-  lexShow: boolean[];
+  /** Включать слова с первого по выбранный уровень (1–6). */
+  lexLevel: number;
   /** База URL для скачивания словаря из релиза. */
   dictUrl: string;
   dictUpdates: "manual" | "notify" | "auto";
@@ -36,6 +36,7 @@ export interface RhymesSettings {
   startupLoad: string;
   mainDictDir: string;
   // из старых версий: читаются один раз при загрузке и удаляются
+  lexShow?: boolean[];
   showRare?: boolean;
   pageSize?: number;
   genUnlocked?: boolean;
@@ -50,7 +51,7 @@ interface PersistedData {
 const DEFAULT_SETTINGS: RhymesSettings = {
   dictUpdates: "notify",
   doubleCopyMs: 400,
-  lexShow: [true, true, true, false],
+  lexLevel: 5,
   dictUrl: "https://github.com/mrrepac/russian-rhymes/releases/download/dict/",
   followCursor: false,
   filterSyl: 0,
@@ -336,18 +337,15 @@ const RussianRhymesPlugin = class extends Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, stored);
     if (typeof this.settings.dictUrl !== "string")
       this.settings.dictUrl = DEFAULT_SETTINGS.dictUrl;
-    /*
-     * Слои лексики. Смотрим на ЗАПИСАННОЕ значение, а не на итог слияния: после
-     * Object.assign в lexShow всегда лежит годный массив из умолчаний, поэтому проверка
-     * итога не срабатывала никогда — и настройка «показывать редкие» из старых версий
-     * при обновлении молча терялась, вместо того чтобы стать четвёртым слоем.
-     * Копия обязательна: панель пишет в этот массив по клику на слой, и без неё правка
-     * уходила бы в общий образец настроек.
-     */
-    if (!Array.isArray(stored.lexShow) || stored.lexShow.length !== 4)
-      this.settings.lexShow = [true, true, true, this.settings.showRare === true];
-    else
-      this.settings.lexShow = stored.lexShow.slice();
+    // Два первых слоя разделены надвое. Для старого набора берём самый
+    // редкий отмеченный слой как верхнюю границу непрерывной шкалы.
+    const old = stored.lexShow;
+    if (!Number.isInteger(stored.lexLevel) || stored.lexLevel < 1 || stored.lexLevel > 6) {
+      const last = Array.isArray(old) && old.length === 4 && old.every(v => typeof v === "boolean")
+        ? old.lastIndexOf(true) : -1;
+      this.settings.lexLevel = last >= 0 ? [2, 4, 5, 6][last] : stored.showRare === true ? 6 : DEFAULT_SETTINGS.lexLevel;
+    }
+    delete this.settings.lexShow;
     if (!["notify", "manual", "auto"].includes(this.settings.dictUpdates))
       this.settings.dictUpdates = "notify";
     delete this.settings.showRare;

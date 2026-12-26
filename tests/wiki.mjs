@@ -10,10 +10,73 @@ const disk = diskAdapter(root);
 const dict = new bundle.RhymeDict(fakeApp(disk), "");
 await dict.load();
 assert.equal(dict.status,"ready");
-const settings = { lexShow:[true,true,true,true], followCursor:false };
+const settings = { lexLevel:6, followCursor:false };
 const host = { settings, dict, saveSettings:async()=>{}, getUserStress:()=>undefined, setUserStress:()=>{}, getEditor:()=>null };
 const v = new bundle.RhymesView({}, host);
 await v.onOpen();
+for (const [saved, level] of [
+  [{lexShow:[true,false,false,false]},2], [{lexShow:[true,true,false,false]},4],
+  [{lexShow:[true,true,true,false]},5], [{lexShow:[false,false,false,true]},6],
+  [{showRare:true},6], [{lexLevel:3},3], [{lexLevel:7},5], [{lexLevel:1.5},5]
+]) {
+  const plugin = new bundle.RussianRhymesPlugin(fakeApp(disk), {dir:""});
+  plugin.data = {settings:saved};
+  await plugin.loadSettings();
+  assert.equal(plugin.settings.lexLevel,level);
+  assert.equal(plugin.settings.lexShow,undefined);
+}
+await v.showWord("формат");
+const slider = v.bodyEl.byClass("rr-lex-slider")[0];
+for (const [i,min] of [6,5,4,3,1,0].entries()) {
+  slider.value = String(i+1);
+  slider.fire("input");
+  assert.equal(v.bodyEl.byClass("rr-lex-slider")[0], slider);
+  assert.equal(v.filtered().length, v.soundList().filter(e=>e.f>=min).length);
+  assert(v.filtered().every(e=>e.f>=min));
+  assert.equal(v.bodyEl.byClass("rr-lex-current")[0].text.endsWith((i+1)+"/6"),true);
+}
+slider.fire("change");
+const trigger = v.bodyEl.byClass("rr-pos-toggle")[0];
+const menu = v.bodyEl.byClass("rr-pos-choices")[0];
+assert(menu.hidden);
+assert.equal(trigger.text.trim(),"Части речи");
+trigger.fire("click");
+assert(!menu.hidden);
+const posRow = key => v.bodyEl.byClass("rr-pos-option").find(row=>row.getAttribute("data-pos")===key);
+const toggle = key => {
+  const box = posRow(key).all(e=>e.type==="checkbox")[0];
+  box.checked = !box.checked;
+  box.fire("change");
+};
+toggle("v");
+assert.equal(trigger.text.trim(),"без гл.");
+assert(!menu.hidden);
+assert(v.filtered().length && v.filtered().every(e=>e.p!=="v"));
+assert.equal(v.filtered().length, v.soundList().filter(e=>e.p!=="v").length);
+toggle("a");
+assert.equal(trigger.text.trim(),"без гл., прил.");
+v.loadFilters();
+assert(v.filtered().every(e=>e.p!=="v" && e.p!=="a"));
+posRow("n").byClass("rr-pos-only")[0].fire("click");
+assert.equal(v.posFilter,"n");
+assert.equal(trigger.text.trim(),"сущ.");
+assert(menu.hidden);
+trigger.fire("click");
+assert(v.filtered().length && v.filtered().every(e=>e.p==="n"));
+v.grammarFilter=2;
+toggle("v");
+assert.equal(v.grammarFilter,2);
+assert.equal(v.posFilter,"nv");
+toggle("n");
+assert.equal(v.grammarFilter,0);
+assert(v.filtered().length && v.filtered().every(e=>e.p==="v"));
+v.bodyEl.byClass("rr-pos-reset")[0].fire("click");
+assert.equal(v.posFilter,"");
+assert(menu.hidden);
+assert.equal(trigger.text.trim(),"Части речи");
+assert.equal(v.filtered().length,v.soundList().length);
+assert(!v.filtersActive());
+console.log("1. Перенос настроек, шесть уровней лексики и сочетания частей речи проверены");
 await v.showWord("летит");
 assert(dict.stylesOf("бит",1)&128);
 assert(dict.stylesOf("бит",1)&16);

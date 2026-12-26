@@ -13,6 +13,7 @@ An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): r
 - **Meaning tab** — definitions with usage examples and etymology (from Russian Wiktionary), plus a collapsible word-forms table.
 - **English ↔ Russian** — select or type an English word to see offline Russian translations; Russian words also show English equivalents in **Meaning**. Double-click any translation to search for it.
 - **Associations tab** — synonyms, antonyms, hypernyms/hyponyms, related words, set phrases, proverbs, associations, metagrams and anagrams, each in a collapsible section.
+- **Vocabulary and parts of speech** — the slider includes every level from core vocabulary through the selected level. Open **Parts of speech**. Uncheck a part of speech to exclude it, choose **Only** to keep just that one, or **All** to restore all parts of speech.
 - **Style and grammar** — choose one of 13 usage labels or combine grammatical features such as noun gender and animacy, verb aspect and transitivity, or adjective type. Entries without the selected labels are excluded.
 - **Word senses** — synonyms are grouped by definition. Changing stress switches readings where Wiktionary distinguishes them. Associations include parts, wholes, coordinate terms and homophones. Matches inferred from IPA are marked separately.
 - **"By meaning" filter** — highlight or isolate rhymes that are also related in meaning.
