@@ -75,35 +75,6 @@
   padding: var(--size-2-1);
 }
 
-/* тумблер «следовать за курсором» — рядом с полем поиска */
-.rr-follow {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 0 var(--size-4-2);
-  cursor: pointer;
-  color: var(--text-faint);
-  background: var(--background-modifier-form-field);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--input-radius, var(--radius-s));
-  transition: color 0.15s ease, border-color 0.15s ease;
-}
-
-.rr-follow:hover {
-  color: var(--text-normal);
-}
-
-.rr-follow.is-on {
-  color: var(--text-accent);
-  border-color: var(--interactive-accent);
-}
-
-.rr-follow svg {
-  width: 16px;
-  height: 16px;
-}
-
 /* Рамку, фон и кольцо фокуса рисует контейнер rr-search, поэтому у самого input'а
    хром обнуляется — иначе вокруг поля поиска видна «рамка в рамке». Селектор нарочно
    длиннее необходимого: вес (0,3,1) перебивает и собственные правила Obsidian для
@@ -209,6 +180,57 @@
 
 .rr-extra-filters {
   display: contents;
+}
+
+.rr-lex-scale,
+.rr-pos-toggle,
+.rr-pos-choices {
+  order: 0;
+}
+
+.rr-more-toggle {
+  order: 1;
+}
+
+.rr-filters .rr-fclear,
+.rr-count {
+  order: 2;
+}
+
+.rr-more-choices {
+  order: 3;
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 2px 0 0;
+  padding: 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+}
+
+.rr-more-choices[hidden] {
+  display: none;
+}
+
+.rr-more-choices .rr-filter-head {
+  display: flex;
+  align-items: center;
+  padding: 0 4px 4px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-weight: 600;
+}
+
+.rr-more-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 5px;
+}
+
+.rr-more-toggle.is-set .rr-fbtn-label {
+  color: var(--text-accent);
+  font-weight: 600;
 }
 
 .rr-lex-scale {
@@ -1379,15 +1401,6 @@
    <style> с готовым правилом каталог Obsidian запрещает. */
 .nav-folder.rr-hidden-dir {
   display: none;
-}
-
-/* «Рифма к строке …»: откуда взято слово при слежении за курсором */
-.rr-partner {
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .notice .rr-update-button {

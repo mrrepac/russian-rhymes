@@ -7078,6 +7078,8 @@ var en = {
   clausRhyme: "rhyme",
   clausHint: "how many syllables follow the stressed one",
   filterPos: "Parts of speech",
+  filterMore: "Filters",
+  filterMoreHint: "Quality, syllables, clausula, grammar, style and meaning",
   filterLex: "Vocabulary",
   semanticOnly: "meaning",
   semanticHint: "Show only rhymes related in meaning (synonyms, associations, kin)",
@@ -7134,14 +7136,6 @@ var en = {
   clearSearch: "Clear",
   notFoundManual: "Word not in the dictionary. Click the stressed vowel above \u2014 rhymes will be found by sound.",
   also: "also: ",
-  cmdFollow: "Follow the cursor (on/off)",
-  followHint: "Follow the cursor: rhymes for the last word of the line you are typing",
-  followOn: "Following the cursor",
-  partnerFor: "Rhymes for the line",
-  partnerHint: "You are writing a new line, so the panel shows rhymes for the last word of the line above",
-  followOff: "No longer following the cursor",
-  settingFollow: "Follow the cursor",
-  settingFollowDesc: "While you type, the panel shows rhymes for the last word of the current line (or for the selection). It refreshes when you pause; words the dictionary does not know are skipped, so the list does not flicker. While you write a new line (on an empty line right after a stanza, or at the end of its last line), it shows rhymes for the line above.",
   settingStartup: "Load at startup",
   settingStartupDesc: "The whole dictionary takes about 500 MB of memory, 360 MB of which are meanings and word forms. Anything not preloaded is fetched on first use. Loading less takes effect after the next restart.",
   startupNone: "Nothing",
@@ -7364,6 +7358,8 @@ var ru = {
   clausRhyme: "\u0440\u0438\u0444\u043C\u0430",
   clausHint: "\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u0441\u043B\u043E\u0433\u043E\u0432 \u043F\u043E\u0441\u043B\u0435 \u0443\u0434\u0430\u0440\u043D\u043E\u0433\u043E",
   filterPos: "\u0427\u0430\u0441\u0442\u0438 \u0440\u0435\u0447\u0438",
+  filterMore: "\u0424\u0438\u043B\u044C\u0442\u0440\u044B",
+  filterMoreHint: "\u041A\u0430\u0447\u0435\u0441\u0442\u0432\u043E, \u0441\u043B\u043E\u0433\u0438, \u043A\u043B\u0430\u0443\u0437\u0443\u043B\u0430, \u0433\u0440\u0430\u043C\u043C\u0430\u0442\u0438\u043A\u0430, \u0441\u0442\u0438\u043B\u044C \u0438 \u0441\u043C\u044B\u0441\u043B",
   filterLex: "\u041B\u0435\u043A\u0441\u0438\u043A\u0430",
   semanticOnly: "\u043F\u043E \u0441\u043C\u044B\u0441\u043B\u0443",
   semanticHint: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0442\u043E\u043B\u044C\u043A\u043E \u0440\u0438\u0444\u043C\u044B, \u0431\u043B\u0438\u0437\u043A\u0438\u0435 \u043F\u043E \u0441\u043C\u044B\u0441\u043B\u0443 (\u0441\u0438\u043D\u043E\u043D\u0438\u043C\u044B, \u0430\u0441\u0441\u043E\u0446\u0438\u0430\u0446\u0438\u0438, \u0440\u043E\u0434\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0435)",
@@ -7420,14 +7416,6 @@ var ru = {
   clearSearch: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C",
   notFoundManual: "\u0421\u043B\u043E\u0432\u0430 \u043D\u0435\u0442 \u0432 \u0441\u043B\u043E\u0432\u0430\u0440\u0435. \u041A\u043B\u0438\u043A\u043D\u0438\u0442\u0435 \u0443\u0434\u0430\u0440\u043D\u0443\u044E \u0433\u043B\u0430\u0441\u043D\u0443\u044E \u0432 \u0441\u043B\u043E\u0432\u0435 \u0432\u044B\u0448\u0435 \u2014 \u0440\u0438\u0444\u043C\u044B \u043F\u043E\u0434\u0431\u0435\u0440\u0443\u0442\u0441\u044F \u043F\u043E \u0437\u0432\u0443\u0447\u0430\u043D\u0438\u044E.",
   also: "\u0442\u0430\u043A\u0436\u0435: ",
-  cmdFollow: "\u0421\u043B\u0435\u0434\u043E\u0432\u0430\u0442\u044C \u0437\u0430 \u043A\u0443\u0440\u0441\u043E\u0440\u043E\u043C (\u0432\u043A\u043B/\u0432\u044B\u043A\u043B)",
-  followHint: "\u0421\u043B\u0435\u0434\u043E\u0432\u0430\u0442\u044C \u0437\u0430 \u043A\u0443\u0440\u0441\u043E\u0440\u043E\u043C: \u0440\u0438\u0444\u043C\u044B \u043A \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u043C\u0443 \u0441\u043B\u043E\u0432\u0443 \u0441\u0442\u0440\u043E\u043A\u0438, \u043A\u043E\u0442\u043E\u0440\u0443\u044E \u043F\u0438\u0448\u0435\u0442\u0435",
-  followOn: "\u0421\u043B\u0435\u0434\u0443\u044E \u0437\u0430 \u043A\u0443\u0440\u0441\u043E\u0440\u043E\u043C",
-  partnerFor: "\u0420\u0438\u0444\u043C\u0430 \u043A \u0441\u0442\u0440\u043E\u043A\u0435",
-  partnerHint: "\u0412\u044B \u043F\u0438\u0448\u0435\u0442\u0435 \u043D\u043E\u0432\u0443\u044E \u0441\u0442\u0440\u043E\u043A\u0443, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0432 \u043F\u0430\u043D\u0435\u043B\u0438 \u0440\u0438\u0444\u043C\u044B \u043A \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u043C\u0443 \u0441\u043B\u043E\u0432\u0443 \u0441\u0442\u0440\u043E\u043A\u0438 \u0432\u044B\u0448\u0435",
-  followOff: "\u0411\u043E\u043B\u044C\u0448\u0435 \u043D\u0435 \u0441\u043B\u0435\u0436\u0443 \u0437\u0430 \u043A\u0443\u0440\u0441\u043E\u0440\u043E\u043C",
-  settingFollow: "\u0421\u043B\u0435\u0434\u043E\u0432\u0430\u0442\u044C \u0437\u0430 \u043A\u0443\u0440\u0441\u043E\u0440\u043E\u043C",
-  settingFollowDesc: "\u041F\u043E\u043A\u0430 \u0432\u044B \u043F\u0438\u0448\u0435\u0442\u0435, \u043F\u0430\u043D\u0435\u043B\u044C \u043F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442 \u0440\u0438\u0444\u043C\u044B \u043A \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u043C\u0443 \u0441\u043B\u043E\u0432\u0443 \u0442\u0435\u043A\u0443\u0449\u0435\u0439 \u0441\u0442\u0440\u043E\u043A\u0438 (\u0438\u043B\u0438 \u043A \u0432\u044B\u0434\u0435\u043B\u0435\u043D\u0438\u044E). \u041E\u0431\u043D\u043E\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u0432 \u043F\u0430\u0443\u0437\u0430\u0445 \u043D\u0430\u0431\u043E\u0440\u0430; \u0441\u043B\u043E\u0432\u0430, \u043A\u043E\u0442\u043E\u0440\u044B\u0445 \u043D\u0435\u0442 \u0432 \u0441\u043B\u043E\u0432\u0430\u0440\u0435, \u043F\u0440\u043E\u043F\u0443\u0441\u043A\u0430\u044E\u0442\u0441\u044F \u2014 \u0432\u044B\u0434\u0430\u0447\u0430 \u043D\u0435 \u043C\u0438\u0433\u0430\u0435\u0442. \u041F\u043E\u043A\u0430 \u043F\u0438\u0448\u0435\u0442\u0435 \u043D\u043E\u0432\u0443\u044E \u0441\u0442\u0440\u043E\u043A\u0443 (\u043D\u0430 \u043F\u0443\u0441\u0442\u043E\u0439 \u0441\u0442\u0440\u043E\u043A\u0435 \u0441\u0440\u0430\u0437\u0443 \u0437\u0430 \u0441\u0442\u0440\u043E\u0444\u043E\u0439 \u0438\u043B\u0438 \u0432 \u043A\u043E\u043D\u0446\u0435 \u0435\u0451 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0439 \u0441\u0442\u0440\u043E\u043A\u0438) \u2014 \u0440\u0438\u0444\u043C\u044B \u043A \u0441\u0442\u0440\u043E\u043A\u0435 \u0432\u044B\u0448\u0435.",
   settingStartup: "\u0427\u0442\u043E \u0437\u0430\u0433\u0440\u0443\u0436\u0430\u0442\u044C \u043F\u0440\u0438 \u0441\u0442\u0430\u0440\u0442\u0435",
   settingStartupDesc: "\u0421\u043B\u043E\u0432\u0430\u0440\u044C \u0446\u0435\u043B\u0438\u043A\u043E\u043C \u0437\u0430\u043D\u0438\u043C\u0430\u0435\u0442 \u043E\u043A\u043E\u043B\u043E 500 \u041C\u0411 \u043F\u0430\u043C\u044F\u0442\u0438, \u0438\u0437 \u043D\u0438\u0445 360 \u041C\u0411 \u2014 \u0442\u043E\u043B\u043A\u043E\u0432\u0430\u043D\u0438\u044F \u0438 \u0444\u043E\u0440\u043C\u044B \u0441\u043B\u043E\u0432\u0430. \u041D\u0435\u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043D\u043E\u0435 \u043F\u043E\u0434\u0442\u044F\u043D\u0435\u0442\u0441\u044F \u043F\u0440\u0438 \u043F\u0435\u0440\u0432\u043E\u043C \u043E\u0431\u0440\u0430\u0449\u0435\u043D\u0438\u0438. \u0423\u043C\u0435\u043D\u044C\u0448\u0435\u043D\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u0441\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430.",
   startupNone: "\u041D\u0438\u0447\u0435\u0433\u043E",
@@ -7477,24 +7465,6 @@ var ru = {
 function t(key) {
   const lang = import_obsidian3.moment.locale();
   return (lang && lang.startsWith("ru") ? ru : en)[key];
-}
-
-// src/partner.ts
-function isSpeakerLine(text) {
-  const raw = text.trim();
-  if (/^[(\[].*[)\]]$/.test(raw))
-    return true;
-  const bold = /^(\*\*|__).+(\*\*|__):?$/.test(raw);
-  const t2 = raw.replace(/^[>\-*_\s]+|[*_\s]+$/g, "").replace(/[*_]/g, "");
-  const colon = t2.endsWith(":");
-  const name = t2.replace(/:$/, "").replace(/\s*\([^)]*\)\s*/g, " ").trim();
-  const words = name.split(/\s+/).filter(Boolean);
-  if (words.length === 0 || words.length > 3 || /[.,;!?—–]/.test(name))
-    return false;
-  const letters = name.replace(/[^а-яёa-z]/gi, "");
-  const caps = letters.length >= 2 && letters === letters.toUpperCase();
-  const single = words.length === 1 && /^[А-ЯЁA-Z]/.test(name);
-  return colon || caps || bold || single;
 }
 
 // src/wiki.ts
@@ -7736,6 +7706,8 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.grammarMap = /* @__PURE__ */ new Map();
     this.styleFilter = 0;
     this.styleMap = /* @__PURE__ */ new Map();
+    this.moreFiltersOpen = false;
+    this.filterRedraw = null;
     this.word = "";
     this.variants = [];
     this.stress = null;
@@ -7774,8 +7746,6 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.stashHost = null;
     this.relatedWords = /* @__PURE__ */ new Set();
     this.semanticOnly = false;
-    this.partnerNote = "";
-    this.nextPartnerNote = "";
     this.compAll = [];
     this.consAll = [];
     this.assonAll = [];
@@ -7838,11 +7808,6 @@ var RhymesView = class extends import_obsidian4.ItemView {
     (0, import_obsidian4.setIcon)(this.clearBtn, "x");
     this.clearBtn.setAttr("aria-label", t("clearSearch"));
     this.registerDomEvent(this.clearBtn, "click", () => this.clearSearch());
-    this.followBtn = head.createDiv({ cls: "rr-follow" });
-    (0, import_obsidian4.setIcon)(this.followBtn, "crosshair");
-    this.followBtn.setAttr("aria-label", t("followHint"));
-    this.registerDomEvent(this.followBtn, "click", () => void this.plugin.setFollow(!this.plugin.settings.followCursor));
-    this.updateFollowBtn();
     this.registerDomEvent(document, "keydown", (e) => {
       if (e.code !== "Space" || this.tab !== "gen")
         return;
@@ -7917,8 +7882,6 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.word = stripStress(query.split(" ").pop());
     this.parts = [];
     if (query.includes(" ")) this.tab = "multi";
-    this.partnerNote = this.nextPartnerNote;
-    this.nextPartnerNote = "";
     this.inputEl.value = this.query;
     this.updateClear();
     if (!this.navigating && this.navStack[this.navPos] !== this.query) {
@@ -8101,7 +8064,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
       this.semFilter = value;
     this.shown = PAGE;
     this.saveFilters();
-    this.renderSoundResults();
+    this.redrawFilters();
   }
   /** Категория кандидата с учётом сборных групп «конкретное»/«абстрактное». */
   semMatches(word, want) {
@@ -8188,41 +8151,6 @@ var RhymesView = class extends import_obsidian4.ItemView {
   }
   hasWord() {
     return this.word.length > 0;
-  }
-  /** Подсветить кнопку слежения по текущему состоянию настройки. */
-  updateFollowBtn() {
-    let _a2;
-    (_a2 = this.followBtn) == null ? void 0 : _a2.toggleClass("is-on", this.plugin.settings.followCursor);
-  }
-  /** Уйти с генератора: включили слежение — панель должна показывать рифмы, а не пасхалку. */
-  leaveGenerator() {
-    if (this.tab !== "gen")
-      return;
-    this.tab = "rhymes";
-    this.renderBody();
-  }
-  /**
-   * Слово из строки под курсором (режим слежения). Молча пропускаем всё, из-за чего
-   * выдача мигала бы: недописанные и незнакомые слова, повтор текущего, набор в поле
-   * поиска, вкладку генератора. Историю «назад» слежение не копит — это новая точка отсчёта.
-   */
-  async followWord(raw, partnerNote = "") {
-    const dict = this.plugin.dict;
-    if (dict.status !== "ready")
-      return;
-    if (this.tab === "gen")
-      return;
-    if (activeDocument.activeElement === this.inputEl)
-      return;
-    const word = raw.includes(" ") ? raw : dict.normalizeYo(raw);
-    if (word === this.query)
-      return;
-    if (!word.includes(" ") && !dict.lookup(word))
-      return;
-    this.navStack = [];
-    this.navPos = -1;
-    this.nextPartnerNote = partnerNote;
-    await this.showWord(word);
   }
   /** Перезапросить данные текущего слова (после подключения личного словаря). */
   refresh() {
@@ -8382,7 +8310,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
   }
   /**
    * Фильтры выдачи липкие: пишешь строку в размер — «2 слога» и часть речи держатся
-   * при переходе к следующему слову и при слежении за курсором. Сбрасывает их только
+   * при переходе к следующему слову. Сбрасывает их только
    * кнопка в ряду фильтров и очистка поиска.
    */
   clearFilters() {
@@ -8435,6 +8363,23 @@ var RhymesView = class extends import_obsidian4.ItemView {
   filtersActive() {
     return !!this.grammarFilter || !!this.styleFilter || this.sylFilter !== 0 || this.clausFilter !== 0 || this.posFilter !== "" || this.moodFilter !== "" || this.semFilter !== "" || this.semanticOnly || this.soundKindPref !== "all";
   }
+  extraFilterCount() {
+    let n = 0;
+    if (this.soundKindPref !== "all") n++;
+    if (this.sylFilter !== 0) n++;
+    if (this.clausFilter !== 0) n++;
+    if (this.grammarFilter) n++;
+    if (this.styleFilter) n++;
+    if (this.moodFilter !== "" || this.semFilter !== "") n++;
+    if (this.semanticOnly) n++;
+    return n;
+  }
+  redrawFilters() {
+    if (this.filterRedraw)
+      this.filterRedraw();
+    else
+      this.renderSoundResults();
+  }
   /** Пусто: если виноваты фильтры — предложить сброс прямо в сообщении. */
   renderEmpty(host) {
     const box = host.createDiv({ cls: "rr-status", text: t("noRhymes") });
@@ -8451,6 +8396,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.stopPronunciation();
     this.bodyEl.empty();
     this.resultsHost = null;
+    this.filterRedraw = null;
     this.stashHost = null;
     this.bodyEl.createDiv({ cls: "rr-status", text: msg });
   }
@@ -8799,11 +8745,6 @@ var RhymesView = class extends import_obsidian4.ItemView {
       back.setAttr("aria-label", t("back") + this.navStack[this.navPos - 1]);
       back.addEventListener("click", () => this.goBack());
     }
-    if (this.partnerNote) {
-      const note = this.partnerNote.length > 48 ? this.partnerNote.slice(0, 47) + "\u2026" : this.partnerNote;
-      const el = this.bodyEl.createDiv({ cls: "rr-partner", text: t("partnerFor") + " \xAB" + note + "\xBB" });
-      el.setAttr("title", t("partnerHint"));
-    }
     const wrap = this.bodyEl.createDiv({ cls: "rr-word" });
     if (this.tab === "multi") {
       this.parts.forEach((part, n) => {
@@ -9006,16 +8947,50 @@ var RhymesView = class extends import_obsidian4.ItemView {
       this.sectionShown = {};
       redraw();
     };
+    this.filterRedraw = refresh;
     this.renderLexScale(controls, refresh);
     const updatePos = this.renderPosChoices(controls, refresh);
+    const more = this.renderMoreFilters(controls);
     const bar = controls.createDiv({ cls: "rr-extra-filters" });
     const redraw = () => {
+      more.body.empty();
       bar.empty();
       results.empty();
-      this.renderFilteredResults(results, bar);
+      this.renderFilteredResults(results, bar, more.body);
       updatePos();
+      more.update();
     };
     redraw();
+  }
+  renderMoreFilters(parent) {
+    const trigger = parent.createEl("button", {
+      cls: "rr-fbtn rr-more-toggle",
+      type: "button",
+      attr: { "aria-haspopup": "dialog", "aria-expanded": String(this.moreFiltersOpen) }
+    });
+    const summary = trigger.createSpan({ cls: "rr-fbtn-label" });
+    (0, import_obsidian4.setIcon)(trigger.createSpan({ cls: "rr-fbtn-chev" }), "chevron-down");
+    const box = parent.createDiv({ cls: "rr-more-choices", attr: { role: "dialog", "aria-label": t("filterMore") } });
+    const head = box.createDiv({ cls: "rr-filter-head" });
+    head.createSpan({ text: t("filterMore") });
+    const body = box.createDiv({ cls: "rr-more-body" });
+    const expanded = (open) => {
+      this.moreFiltersOpen = open;
+      trigger.setAttr("aria-expanded", String(open));
+      box.hidden = !open;
+    };
+    expanded(this.moreFiltersOpen);
+    trigger.addEventListener("click", () => expanded(!this.moreFiltersOpen));
+    return {
+      body,
+      update: () => {
+        const n = this.extraFilterCount();
+        summary.setText(n ? t("filterMore") + " \xB7 " + n : t("filterMore"));
+        trigger.toggleClass("is-set", n > 0);
+        trigger.setAttr("aria-label", t("filterMoreHint"));
+        trigger.title = t("filterMoreHint");
+      }
+    };
   }
   renderLexScale(parent, refresh) {
     const labels = lexLabels();
@@ -9150,7 +9125,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
       }
     };
   }
-  renderFilteredResults(host, bar) {
+  renderFilteredResults(host, bar, extra) {
     let _a2, _b2;
     this.cancelCopyTimers();
     const kinds = this.availableKinds();
@@ -9192,7 +9167,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
       if (this.allitAll.length > 0)
         kindOpts.push(["allit", t("kindAllit")]);
       const kindBtn = this.filterMenu(
-        bar,
+        extra,
         t("kindLabel"),
         (_b2 = (_a2 = kindOpts.find(([k]) => k === this.soundKind)) == null ? void 0 : _a2[1]) != null ? _b2 : t("kindAll"),
         this.soundKind !== "all",
@@ -9203,7 +9178,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
                 this.soundKindPref = val;
                 this.shown = PAGE;
                 this.saveFilters();
-                this.renderSoundResults();
+                this.redrawFilters();
               })
             );
           }
@@ -9213,7 +9188,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
     }
     const sylOpts = [[0, t("filterAll")], [1, "1"], [2, "2"], [3, "3"], [4, "4+"]];
     this.filterMenu(
-      bar,
+      extra,
       t("syllables"),
       optLabel(sylOpts, this.sylFilter),
       this.sylFilter !== 0,
@@ -9223,7 +9198,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
             (it) => it.setTitle(label).setChecked(this.sylFilter === val).onClick(() => {
               this.sylFilter = val;
               this.saveFilters();
-              this.renderSoundResults();
+              this.redrawFilters();
             })
           );
         }
@@ -9239,7 +9214,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
       ];
       const clausCur = clausOpts.find(([v]) => v === this.clausFilter);
       this.filterMenu(
-        bar,
+        extra,
         t("clausLabel"),
         clausCur ? clausCur[1] : t("filterAll"),
         this.clausFilter !== 0,
@@ -9250,7 +9225,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
                 this.clausFilter = val;
                 this.shown = PAGE;
                 this.saveFilters();
-                this.renderSoundResults();
+                this.redrawFilters();
               })
             );
           }
@@ -9258,17 +9233,17 @@ var RhymesView = class extends import_obsidian4.ItemView {
       );
     }
     if (this.plugin.dict.grammar && grammarFields.some((f) => !this.posFilter || this.posFilter.includes(f.pos)))
-      this.renderGrammarFilter(bar);
+      this.renderGrammarFilter(extra);
     if (this.plugin.dict.styles) {
       const names = t("styleNames").split("|");
       const selected = this.styleFilter;
-      this.filterMenu(bar, t("filterStyle"), names[Math.log2(selected)] || t("filterAll"), !!selected, (menu) => {
+      this.filterMenu(extra, t("filterStyle"), names[Math.log2(selected)] || t("filterAll"), !!selected, (menu) => {
         const choose = (value) => {
           this.styleFilter = value;
           this.shown = PAGE;
           this.sectionShown = {};
           this.saveFilters();
-          this.renderSoundResults();
+          this.redrawFilters();
         };
         menu.addItem((it) => it.setTitle(t("filterAll")).setChecked(!selected).onClick(() => choose(0)));
         const entries = this.soundList().filter((e) => this.passesFilter(e, "style"));
@@ -9285,7 +9260,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
         on.push(L.mood[this.moodOn]);
       if (this.semOn)
         on.push(this.semFilterLabel(this.semOn));
-      const traitBtn = this.filterMenu(bar, t("traitLabel"), on.length > 0 ? on.join(", ") : t("filterAll"), on.length > 0, (menu) => {
+      const traitBtn = this.filterMenu(extra, t("traitLabel"), on.length > 0 ? on.join(", ") : t("filterAll"), on.length > 0, (menu) => {
         const section = (title, all, opts, which) => {
           menu.addItem((it) => it.setTitle(title).setIsLabel(true));
           menu.addItem((it) => it.setTitle(t("filterAll")).setChecked(all === "").onClick(() => this.setTrait(which, "")));
@@ -9303,13 +9278,13 @@ var RhymesView = class extends import_obsidian4.ItemView {
       traitBtn.title = t("traitHint");
     }
     if (list.some((e) => this.relatedWords.has(e.word)) || this.semanticOnly) {
-      const semBtn = bar.createEl("button", { cls: "rr-semtoggle" + (this.semanticOnly ? " is-active" : ""), text: t("semanticOnly") });
+      const semBtn = extra.createEl("button", { cls: "rr-semtoggle" + (this.semanticOnly ? " is-active" : ""), text: t("semanticOnly") });
       semBtn.title = t("semanticHint");
       semBtn.addEventListener("click", () => {
         this.semanticOnly = !this.semanticOnly;
         this.shown = PAGE;
         this.saveFilters();
-        this.renderSoundResults();
+        this.redrawFilters();
       });
     }
     if (this.filtersActive()) {
@@ -9317,7 +9292,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
       clr.title = t("resetFiltersHint");
       clr.addEventListener("click", () => {
         this.clearFilters();
-        this.renderSoundResults();
+        this.redrawFilters();
       });
     }
     bar.createSpan({ cls: "rr-count", text: `${list.length}${t("rhymesCount")}` });
@@ -9441,7 +9416,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
         this.shown = PAGE;
         this.sectionShown = {};
         this.saveFilters();
-        this.renderSoundResults();
+        this.redrawFilters();
       };
       menu.addItem((it) => it.setTitle(t("filterAll")).setChecked(!selected).onClick(() => choose(0)));
       const list = this.soundList().filter((e) => this.passesFilter(e, "grammar")), labels = POS_LABEL();
@@ -10086,7 +10061,6 @@ var DEFAULT_SETTINGS = {
   doubleCopyMs: 400,
   lexLevel: 5,
   dictUrl: "https://github.com/mrrepac/russian-rhymes/releases/download/dict/",
-  followCursor: false,
   filterSyl: 0,
   filterClaus: 0,
   filterPos: "",
@@ -10102,8 +10076,6 @@ var DEFAULT_SETTINGS = {
   // пусто — словарь остаётся в папке плагина, как раньше; переезд только по желанию
   mainDictDir: ""
 };
-var FOLLOW_DELAY_MS = 500;
-var MIN_FOLLOW_LEN = 3;
 var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
   constructor(app, manifest) {
     super(app, manifest);
@@ -10120,8 +10092,6 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
     this.hiddenDirs = [];
     this.dirObserver = null;
     this.navArmed = false;
-    this.followSync = (0, import_obsidian5.debounce)(() => this.syncFromCursor(), FOLLOW_DELAY_MS, true);
-    this.lastFollowKey = "";
     this.badWarned = "";
     this.missingWarned = "";
     this.viewClaim = null;
@@ -10150,11 +10120,6 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
         if (w)
           void this.activateView(w);
       }
-    });
-    this.addCommand({
-      id: "toggle-follow",
-      name: t("cmdFollow"),
-      callback: () => void this.setFollow(!this.settings.followCursor)
     });
     const withStash = (act) => (checking) => {
       const v = this.getRhymesView();
@@ -10197,17 +10162,6 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
         }
       });
     }
-    this.registerDomEvent(document, "selectionchange", () => {
-      if (this.settings.followCursor)
-        this.followSync();
-    });
-    this.registerEvent(
-      this.app.workspace.on("editor-change", () => {
-        if (this.settings.followCursor)
-          this.followSync();
-      })
-    );
-    this.register(() => this.followSync.cancel());
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor) => {
         const w = this.wordFromEditor(editor);
@@ -10338,6 +10292,7 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
       this.settings.dictUpdates = "notify";
     delete this.settings.showRare;
     delete this.settings.pageSize;
+    delete this.settings.followCursor;
     delete this.settings.genUnlocked;
   }
   /**
@@ -10432,81 +10387,6 @@ var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
   getRhymesView() {
     const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_RHYMES)[0];
     return leaf && leaf.view instanceof RhymesView ? leaf.view : null;
-  }
-  /** Включить/выключить слежение за курсором (кнопка в панели, команда, настройка). */
-  async setFollow(on) {
-    let _a2, _b2;
-    this.settings.followCursor = on;
-    await this.saveSettings();
-    (_a2 = this.getRhymesView()) == null ? void 0 : _a2.updateFollowBtn();
-    new import_obsidian5.Notice(t(on ? "followOn" : "followOff"));
-    if (!on)
-      return;
-    const leaf = await this.ensureViewInSidebar(true);
-    if (leaf == null ? void 0 : leaf.isDeferred)
-      await leaf.loadIfDeferred();
-    if (this.dict.status === "idle" || this.dict.status === "loading")
-      await this.dict.load();
-    if (this.dict.status !== "ready") {
-      new import_obsidian5.Notice(t("dictMissing"));
-      return;
-    }
-    (_b2 = this.getRhymesView()) == null ? void 0 : _b2.leaveGenerator();
-    this.syncFromCursor(true);
-  }
-  /**
-   * Показать в панели рифмы к последнему слову строки, где стоит курсор.
-   * useRecent — брать последний редактор, даже если активна сама панель (сразу после её раскрытия).
-   */
-  syncFromCursor(useRecent = false) {
-    if (!this.settings.followCursor)
-      return;
-    const view = this.getRhymesView();
-    if (!view || !view.containerEl.isShown())
-      return;
-    let mv = this.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
-    if (!mv && useRecent) {
-      const leaf = this.app.workspace.getMostRecentLeaf();
-      if (leaf && leaf.view instanceof import_obsidian5.MarkdownView)
-        mv = leaf.view;
-    }
-    if (!mv || mv.getMode() !== "source")
-      return;
-    const selection = mv.editor.getSelection();
-    const cursor = mv.editor.getCursor();
-    const source = selection || mv.editor.getLine(cursor.line);
-    const key = selection ? "s\n" + selection : cursor.line + "\n" + source + "\n" + (cursor.ch >= source.replace(/\s+$/, "").length);
-    if (!useRecent && key === this.lastFollowKey)
-      return;
-    this.lastFollowKey = key;
-    const partner = selection ? null : this.partnerLine(mv.editor, cursor.line, cursor.ch);
-    const word = partner ? partner.word : parseQuery(source, !!selection);
-    if (word && word.length >= MIN_FOLLOW_LEN) {
-      view.followWord(word, partner ? partner.text : "").catch((e) => console.error("Russian Rhymes: follow failed", e));
-    }
-  }
-  /**
-   * Предыдущая строка, к которой рифмуется дописываемая: курсор на пустой строке сразу за
-   * строкой или в конце последней строки строфы. Иначе (правка середины строфы, новая
-   * строфа) — null, и панель, как раньше, берёт последнее слово своей строки.
-   */
-  partnerLine(editor, line, ch) {
-    const own = editor.getLine(line);
-    if (own.trim() !== "") {
-      if (ch < own.replace(/s+$/, "").length)
-        return null;
-      if (line + 1 < editor.lineCount() && editor.getLine(line + 1).trim() !== "")
-        return null;
-    }
-    for (let i = line - 1; i >= 0 && i >= line - 4; i--) {
-      const text = editor.getLine(i);
-      const w = this.extractWord(text);
-      if (!w || !/[а-яё]/.test(w) || /^s*#/.test(text))
-        return null;
-      if (!isSpeakerLine(text))
-        return { word: w, text: text.trim() };
-    }
-    return null;
   }
   /**
    * Спрятать папку личных словарей в проводнике: она служебная, .gz из неё всё равно не
@@ -10808,11 +10688,6 @@ var RhymesSettingTab = class extends import_obsidian5.PluginSettingTab {
         }
       },
       {
-        name: t("settingFollow"),
-        desc: t("settingFollowDesc"),
-        control: { type: "toggle", key: "followCursor" }
-      },
-      {
         name: t("settingStartup"),
         desc: t("settingStartupDesc"),
         control: {
@@ -10965,10 +10840,6 @@ var RhymesSettingTab = class extends import_obsidian5.PluginSettingTab {
    * нужны побочные действия — они и собраны здесь.
    */
   async setControlValue(key, value) {
-    if (key === "followCursor") {
-      await this.plugin.setFollow(!!value);
-      return;
-    }
     let v = value;
     if (key === "doubleCopyMs") {
       const n = Number(v);

@@ -8,12 +8,11 @@ An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): r
 
 - **Rhymes by sound, not by spelling** — a phonetic rhyme key (stress-tail normalization: vowel reduction, final devoicing, consonant clusters) groups words the way they actually sound. Four tiers: exact · near · slant (consonance) · assonance, plus alliteration.
 - **Multi** — select a phrase and press Ctrl+C twice to match its rhythm, vowels and consonants against dictionary expressions and idioms. Click a vowel to add or remove stress for this search. Other tabs use the last word. For a single word, open Multi manually.
-- **Follow the cursor** — the panel keeps showing rhymes for the last word of the line you are typing; unfinished and unknown words are skipped, so the list never flickers.
 - **Stress marks** — every word is shown with its stress; click any vowel to move the stress and re-rank the rhymes. Your manual choices are remembered, and the list of remembered ones sits in the settings, one click to forget.
 - **Meaning tab** — definitions with usage examples and etymology (from Russian Wiktionary), plus a collapsible word-forms table.
 - **English ↔ Russian** — select or type an English word to see offline Russian translations; Russian words also show English equivalents in **Meaning**. Double-click any translation to search for it.
 - **Associations tab** — synonyms, antonyms, hypernyms/hyponyms, related words, set phrases, proverbs, associations, metagrams and anagrams, each in a collapsible section.
-- **Vocabulary and parts of speech** — the slider includes every level from core vocabulary through the selected level. Open **Parts of speech**. Uncheck a part of speech to exclude it, choose **Only** to keep just that one, or **All** to restore all parts of speech.
+- **Vocabulary and parts of speech** — the slider includes every level from core vocabulary through the selected level. Open **Parts of speech**. Uncheck a part of speech to exclude it, choose **Only** to keep just that one, or **All** to restore all parts of speech. Quality, syllables, clausula, grammar, style and meaning sit under **Filters**.
 - **Style and grammar** — choose one of 13 usage labels or combine grammatical features such as noun gender and animacy, verb aspect and transitivity, or adjective type. Entries without the selected labels are excluded.
 - **Word senses** — synonyms are grouped by definition. Changing stress switches readings where Wiktionary distinguishes them. Associations include parts, wholes, coordinate terms and homophones. Matches inferred from IPA are marked separately.
 - **"By meaning" filter** — highlight or isolate rhymes that are also related in meaning.
@@ -29,7 +28,6 @@ An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): r
 - Select a word or phrase and press **Ctrl+C twice** quickly to look it up (the delay is configurable; set it to 0 to disable).
 - Or open the panel from the ribbon (feather icon) / the command palette and type a word.
 - Or right-click a word in the editor → **Rhymes for "…"**.
-- Or turn on **follow the cursor** (the crosshair button next to the search field, a command, or the setting) and just write — rhymes for the end of the current line appear on their own.
 
 In the panel: single-click a word to copy it, double-click to jump into its rhymes, right-click to add it to the stash. After a double `Ctrl+C`, keep holding `Ctrl` and tap `Alt` to cycle through the sections (`Ctrl + ← / →` and horizontal swipe on mobile also work).
 

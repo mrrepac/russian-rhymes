@@ -10,7 +10,7 @@ const disk = diskAdapter(root);
 const dict = new bundle.RhymeDict(fakeApp(disk), "");
 await dict.load();
 assert.equal(dict.status,"ready");
-const settings = { lexLevel:6, followCursor:false };
+const settings = { lexLevel:6 };
 const host = { settings, dict, saveSettings:async()=>{}, getUserStress:()=>undefined, setUserStress:()=>{}, getEditor:()=>null };
 const v = new bundle.RhymesView({}, host);
 await v.onOpen();
@@ -225,7 +225,12 @@ obsidian.Menu = class {
     return this;
   }
 };
+function openMore() {
+  const box=v.bodyEl.byClass("rr-more-choices")[0];
+  if (box?.hidden) v.bodyEl.byClass("rr-more-toggle")[0].fire("click");
+}
 function choose(filter, option) {
+  openMore();
   menuItems.length=0;
   const btn=v.bodyEl.byClass("rr-fbtn").find(el=>el.text.includes(filter));
   assert(btn,filter);

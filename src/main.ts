@@ -1,13 +1,12 @@
 import { parseQuery } from "./multi";
-import { MarkdownView, Notice, Plugin, PluginSettingTab, Setting, ToggleComponent, debounce, setIcon } from "obsidian";
-import type { App, Debouncer, Editor, PluginManifest, SettingControl, SettingDefinition, SettingDefinitionGroup, SettingDefinitionItem, SettingGroup, TAbstractFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { MarkdownView, Notice, Plugin, PluginSettingTab, Setting, ToggleComponent, setIcon } from "obsidian";
+import type { App, Editor, PluginManifest, SettingControl, SettingDefinition, SettingDefinitionGroup, SettingDefinitionItem, SettingGroup, TAbstractFile, TFolder, WorkspaceLeaf } from "obsidian";
 import type { DictKind, LocalDict } from "./dict";
 import { RhymeDict } from "./dict";
 import { rememberVersion } from "./dictUpdates";
 import type { UpdatePlan } from "./dictUpdates";
 import { t } from "./i18n";
 import { markStress } from "./phonetics";
-import { isSpeakerLine } from "./partner";
 import { RhymesView, STARTUP_KEYS, VIEW_TYPE_RHYMES, renderShardList, shardTitle } from "./view";
 import { convertDsl } from "./dsl";
 
@@ -19,8 +18,6 @@ export interface RhymesSettings {
   /** База URL для скачивания словаря из релиза. */
   dictUrl: string;
   dictUpdates: "manual" | "notify" | "auto";
-  /** Панель сама показывает рифмы к последнему слову строки, где стоит курсор. */
-  followCursor: boolean;
   filterSyl: number;
   /** Клаузула: 0 все, 1 мужская, 2 женская, 3 дактилическая, 4 гипердактилическая. */
   filterClaus: number;
@@ -40,6 +37,7 @@ export interface RhymesSettings {
   showRare?: boolean;
   pageSize?: number;
   genUnlocked?: boolean;
+  followCursor?: boolean;
 }
 /** Содержимое data.json целиком. Всё необязательно: файл переживает версии и правки руками. */
 interface PersistedData {
@@ -53,7 +51,6 @@ const DEFAULT_SETTINGS: RhymesSettings = {
   doubleCopyMs: 400,
   lexLevel: 5,
   dictUrl: "https://github.com/mrrepac/russian-rhymes/releases/download/dict/",
-  followCursor: false,
   filterSyl: 0,
   filterClaus: 0,
   filterPos: "",
@@ -69,8 +66,6 @@ const DEFAULT_SETTINGS: RhymesSettings = {
   // пусто — словарь остаётся в папке плагина, как раньше; переезд только по желанию
   mainDictDir: ""
 };
-const FOLLOW_DELAY_MS = 500;
-const MIN_FOLLOW_LEN = 3;
 const RussianRhymesPlugin = class extends Plugin {
   settings: RhymesSettings;
   userStress: Record<string, number>;
@@ -82,8 +77,6 @@ const RussianRhymesPlugin = class extends Plugin {
   dirObserver: MutationObserver | null;
   dirCleanupRegistered?: boolean;
   navArmed: boolean;
-  followSync: Debouncer<[], void>;
-  lastFollowKey: string;
   badWarned: string;
   missingWarned: string;
   viewClaim: Promise<WorkspaceLeaf | null> | null;
@@ -100,11 +93,6 @@ const RussianRhymesPlugin = class extends Plugin {
     this.dirObserver = null;
     // после двойного Ctrl+C, пока Ctrl не отпущен, стрелки ←/→ листают разделы панели
     this.navArmed = false;
-    // режим «следовать за курсором»: реагируем на паузу в наборе, а не на каждый символ
-    this.followSync = debounce(() => this.syncFromCursor(), FOLLOW_DELAY_MS, true);
-    // что панель уже показала по редактору; пока это не изменилось, слежение молчит и не
-    // перебивает слово, выбранное вручную (двойной клик по чипу, двойной Ctrl+C, поле поиска)
-    this.lastFollowKey = "";
     // о каких сломанных личных словарях уже сказали (чтобы не повторяться на каждой загрузке)
     this.badWarned = "";
     // то же про недостающие файлы самого словаря
@@ -142,11 +130,6 @@ const RussianRhymesPlugin = class extends Plugin {
         if (w)
           void this.activateView(w);
       }
-    });
-    this.addCommand({
-      id: "toggle-follow",
-      name: t("cmdFollow"),
-      callback: () => void this.setFollow(!this.settings.followCursor)
     });
     // копилка набирается правой кнопкой, но разбирать её удобнее с клавиатуры — а на телефоне
     // команды ещё и единственный способ повесить действие на что-то кроме кнопки в панели.
@@ -193,17 +176,6 @@ const RussianRhymesPlugin = class extends Plugin {
         }
       });
     }
-    this.registerDomEvent(document, "selectionchange", () => {
-      if (this.settings.followCursor)
-        this.followSync();
-    });
-    this.registerEvent(
-      this.app.workspace.on("editor-change", () => {
-        if (this.settings.followCursor)
-          this.followSync();
-      })
-    );
-    this.register(() => this.followSync.cancel());
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor) => {
         const w = this.wordFromEditor(editor);
@@ -350,6 +322,7 @@ const RussianRhymesPlugin = class extends Plugin {
       this.settings.dictUpdates = "notify";
     delete this.settings.showRare;
     delete this.settings.pageSize;
+    delete this.settings.followCursor;
     // генератор — пасхалка, а не настройка: раньше «фристайл» открывал раздел навсегда,
     // теперь только на текущий запуск. Старое значение из data.json просто выбрасываем
     delete this.settings.genUnlocked;
@@ -446,83 +419,6 @@ const RussianRhymesPlugin = class extends Plugin {
   getRhymesView() {
     const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_RHYMES)[0];
     return leaf && leaf.view instanceof RhymesView ? leaf.view : null;
-  }
-  /** Включить/выключить слежение за курсором (кнопка в панели, команда, настройка). */
-  async setFollow(on: boolean) {
-    let _a, _b;
-    this.settings.followCursor = on;
-    await this.saveSettings();
-    (_a = this.getRhymesView()) == null ? void 0 : _a.updateFollowBtn();
-    new Notice(t(on ? "followOn" : "followOff"));
-    if (!on)
-      return;
-    const leaf = await this.ensureViewInSidebar(true);
-    if (leaf == null ? void 0 : leaf.isDeferred)
-      await leaf.loadIfDeferred();
-    if (this.dict.status === "idle" || this.dict.status === "loading")
-      await this.dict.load();
-    if (this.dict.status !== "ready") {
-      new Notice(t("dictMissing"));
-      return;
-    }
-    (_b = this.getRhymesView()) == null ? void 0 : _b.leaveGenerator();
-    this.syncFromCursor(true);
-  }
-  /**
-   * Показать в панели рифмы к последнему слову строки, где стоит курсор.
-   * useRecent — брать последний редактор, даже если активна сама панель (сразу после её раскрытия).
-   */
-  syncFromCursor(useRecent = false) {
-    if (!this.settings.followCursor)
-      return;
-    const view = this.getRhymesView();
-    if (!view || !view.containerEl.isShown())
-      return;
-    let mv = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!mv && useRecent) {
-      const leaf = this.app.workspace.getMostRecentLeaf();
-      if (leaf && leaf.view instanceof MarkdownView)
-        mv = leaf.view;
-    }
-    if (!mv || mv.getMode() !== "source")
-      return;
-    const selection = mv.editor.getSelection();
-    const cursor = mv.editor.getCursor();
-    const source = selection || mv.editor.getLine(cursor.line);
-    // конец строки в ключе: уход курсора с конца в середину возвращает рифмы к своей строке
-    const key = selection ? "s\n" + selection : cursor.line + "\n" + source + "\n" + (cursor.ch >= source.replace(/\s+$/, "").length);
-    if (!useRecent && key === this.lastFollowKey)
-      return;
-    this.lastFollowKey = key;
-    const partner = selection ? null : this.partnerLine(mv.editor, cursor.line, cursor.ch);
-    const word = partner ? partner.word : parseQuery(source, !!selection);
-    if (word && word.length >= MIN_FOLLOW_LEN) {
-      view.followWord(word, partner ? partner.text : "").catch((e) => console.error("Russian Rhymes: follow failed", e));
-    }
-  }
-  /**
-   * Предыдущая строка, к которой рифмуется дописываемая: курсор на пустой строке сразу за
-   * строкой или в конце последней строки строфы. Иначе (правка середины строфы, новая
-   * строфа) — null, и панель, как раньше, берёт последнее слово своей строки.
-   */
-  partnerLine(editor: Editor, line: number, ch: number) {
-    const own = editor.getLine(line);
-    if (own.trim() !== "") {
-      if (ch < own.replace(/s+$/, "").length)
-        return null;
-      if (line + 1 < editor.lineCount() && editor.getLine(line + 1).trim() !== "")
-        return null;
-    }
-    // имя говорящего и ремарку перешагиваем: это не стих; пустая строка и заголовок — конец строфы
-    for (let i = line - 1; i >= 0 && i >= line - 4; i--) {
-      const text = editor.getLine(i);
-      const w = this.extractWord(text);
-      if (!w || !/[а-яё]/.test(w) || /^s*#/.test(text))
-        return null;
-      if (!isSpeakerLine(text))
-        return { word: w, text: text.trim() };
-    }
-    return null;
   }
   /**
    * Спрятать папку личных словарей в проводнике: она служебная, .gz из неё всё равно не
@@ -836,11 +732,6 @@ const RhymesSettingTab = class extends PluginSettingTab {
         }
       },
       {
-        name: t("settingFollow"),
-        desc: t("settingFollowDesc"),
-        control: { type: "toggle", key: "followCursor" }
-      },
-      {
         name: t("settingStartup"),
         desc: t("settingStartupDesc"),
         control: {
@@ -990,11 +881,6 @@ const RhymesSettingTab = class extends PluginSettingTab {
    * нужны побочные действия — они и собраны здесь.
    */
   async setControlValue(key: string, value: unknown) {
-    // setFollow сам пишет настройку и сохраняет: поднимает панель, обновляет кнопку, грузит словарь
-    if (key === "followCursor") {
-      await this.plugin.setFollow(!!value);
-      return;
-    }
     let v = value;
     if (key === "doubleCopyMs") {
       const n = Number(v);

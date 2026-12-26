@@ -34,7 +34,6 @@ interface HostPlugin {
   dict: InstanceType<typeof RhymeDict>;
   getEditor(): Editor | null;
   saveSettings(): Promise<void>;
-  setFollow(on: boolean): Promise<void>;
   refreshPanel(): void;
   getUserStress(word: string): number | undefined;
   setUserStress(word: string, s: number | null): void;
@@ -273,8 +272,8 @@ const RhymesView = class extends ItemView {
   stashOpen: boolean;
   stashHost: HTMLElement | null;
   semanticOnly: boolean;
-  partnerNote: string; // строка-партнёр, к концовке которой подобраны рифмы (слежение за курсором)
-  nextPartnerNote: string;
+  moreFiltersOpen = false;
+  filterRedraw: (() => void) | null = null;
   shown: number;
   sectionOpen: Partial<Record<SoundKind, boolean>>;
   sectionShown: Partial<Record<SoundKind, number>>;
@@ -293,7 +292,7 @@ const RhymesView = class extends ItemView {
   resultsHost: HTMLElement | null;
   copyTimers: Set<number>;
   // номер текущего показа слова: showWord ждёт словарь и блочные шарды, а за время
-  // ожидания слово могут сменить (слежение за курсором, двойной клик по чипу). Устаревший
+  // ожидания слово могут сменить (двойной клик по чипу). Устаревший
   // показ обязан выйти молча, иначе панель склеивала бы данные двух разных слов
   loadSeq: number;
   // объединённый список текущего вида: за одну отрисовку он нужен четырежды (разброс
@@ -307,7 +306,6 @@ const RhymesView = class extends ItemView {
   // элементы шапки: создаются в onOpen, до него их нет
   inputEl!: HTMLInputElement;
   clearBtn!: HTMLElement;
-  followBtn!: HTMLElement;
   bodyEl!: HTMLElement;
 
   // отложенные таймеры клика (копия) и долгого нажатия (вставка) — гасим при закрытии/перерисовке
@@ -362,8 +360,6 @@ const RhymesView = class extends ItemView {
     // рифмы, близкие по смыслу: множество семантически связанных слов текущего слова
     this.relatedWords = /* @__PURE__ */ new Set();
     this.semanticOnly = false;
-    this.partnerNote = "";
-    this.nextPartnerNote = "";
     this.compAll = [];
     this.consAll = [];
     // кэши на текущее слово+ударение
@@ -436,11 +432,6 @@ const RhymesView = class extends ItemView {
     setIcon(this.clearBtn, "x");
     this.clearBtn.setAttr("aria-label", t("clearSearch"));
     this.registerDomEvent(this.clearBtn, "click", () => this.clearSearch());
-    this.followBtn = head.createDiv({ cls: "rr-follow" });
-    setIcon(this.followBtn, "crosshair");
-    this.followBtn.setAttr("aria-label", t("followHint"));
-    this.registerDomEvent(this.followBtn, "click", () => void this.plugin.setFollow(!this.plugin.settings.followCursor));
-    this.updateFollowBtn();
     this.registerDomEvent(document, "keydown", (e) => {
       if (e.code !== "Space" || this.tab !== "gen")
         return;
@@ -517,8 +508,6 @@ const RhymesView = class extends ItemView {
     this.word = stripStress(query.split(" ").pop());
     this.parts = [];
     if (query.includes(" ")) this.tab = "multi";
-    this.partnerNote = this.nextPartnerNote;
-    this.nextPartnerNote = "";
     this.inputEl.value = this.query;
     this.updateClear();
     if (!this.navigating && this.navStack[this.navPos] !== this.query) {
@@ -708,7 +697,7 @@ const RhymesView = class extends ItemView {
       this.semFilter = value;
     this.shown = PAGE;
     this.saveFilters();
-    this.renderSoundResults();
+    this.redrawFilters();
   }
   /** Категория кандидата с учётом сборных групп «конкретное»/«абстрактное». */
   semMatches(word: string, want: string) {
@@ -795,41 +784,6 @@ const RhymesView = class extends ItemView {
   }
   hasWord() {
     return this.word.length > 0;
-  }
-  /** Подсветить кнопку слежения по текущему состоянию настройки. */
-  updateFollowBtn() {
-    let _a;
-    (_a = this.followBtn) == null ? void 0 : _a.toggleClass("is-on", this.plugin.settings.followCursor);
-  }
-  /** Уйти с генератора: включили слежение — панель должна показывать рифмы, а не пасхалку. */
-  leaveGenerator() {
-    if (this.tab !== "gen")
-      return;
-    this.tab = "rhymes";
-    this.renderBody();
-  }
-  /**
-   * Слово из строки под курсором (режим слежения). Молча пропускаем всё, из-за чего
-   * выдача мигала бы: недописанные и незнакомые слова, повтор текущего, набор в поле
-   * поиска, вкладку генератора. Историю «назад» слежение не копит — это новая точка отсчёта.
-   */
-  async followWord(raw: string, partnerNote = "") {
-    const dict = this.plugin.dict;
-    if (dict.status !== "ready")
-      return;
-    if (this.tab === "gen")
-      return;
-    if (activeDocument.activeElement === this.inputEl)
-      return;
-    const word = raw.includes(" ") ? raw : dict.normalizeYo(raw);
-    if (word === this.query)
-      return;
-    if (!word.includes(" ") && !dict.lookup(word))
-      return;
-    this.navStack = [];
-    this.navPos = -1;
-    this.nextPartnerNote = partnerNote;
-    await this.showWord(word);
   }
   /** Перезапросить данные текущего слова (после подключения личного словаря). */
   refresh() {
@@ -991,7 +945,7 @@ const RhymesView = class extends ItemView {
   }
   /**
    * Фильтры выдачи липкие: пишешь строку в размер — «2 слога» и часть речи держатся
-   * при переходе к следующему слову и при слежении за курсором. Сбрасывает их только
+   * при переходе к следующему слову. Сбрасывает их только
    * кнопка в ряду фильтров и очистка поиска.
    */
   clearFilters() {
@@ -1046,6 +1000,23 @@ const RhymesView = class extends ItemView {
     return !!this.grammarFilter || !!this.styleFilter || this.sylFilter !== 0 || this.clausFilter !== 0 || this.posFilter !== "" ||
       this.moodFilter !== "" || this.semFilter !== "" || this.semanticOnly || this.soundKindPref !== "all";
   }
+  extraFilterCount() {
+    let n = 0;
+    if (this.soundKindPref !== "all") n++;
+    if (this.sylFilter !== 0) n++;
+    if (this.clausFilter !== 0) n++;
+    if (this.grammarFilter) n++;
+    if (this.styleFilter) n++;
+    if (this.moodFilter !== "" || this.semFilter !== "") n++;
+    if (this.semanticOnly) n++;
+    return n;
+  }
+  redrawFilters() {
+    if (this.filterRedraw)
+      this.filterRedraw();
+    else
+      this.renderSoundResults();
+  }
   /** Пусто: если виноваты фильтры — предложить сброс прямо в сообщении. */
   renderEmpty(host: HTMLElement) {
     const box = host.createDiv({ cls: "rr-status", text: t("noRhymes") });
@@ -1064,6 +1035,7 @@ const RhymesView = class extends ItemView {
     // ссылки на вычищенные узлы держать нельзя: копилка дорисовывает себя по месту,
     // и с оторванным хостом она рисовалась бы в никуда
     this.resultsHost = null;
+    this.filterRedraw = null;
     this.stashHost = null;
     this.bodyEl.createDiv({ cls: "rr-status", text: msg });
   }
@@ -1429,11 +1401,6 @@ const RhymesView = class extends ItemView {
       back.setAttr("aria-label", t("back") + this.navStack[this.navPos - 1]);
       back.addEventListener("click", () => this.goBack());
     }
-    if (this.partnerNote) {
-      const note = this.partnerNote.length > 48 ? this.partnerNote.slice(0, 47) + "…" : this.partnerNote;
-      const el = this.bodyEl.createDiv({ cls: "rr-partner", text: t("partnerFor") + " \xAB" + note + "\xBB" });
-      el.setAttr("title", t("partnerHint"));
-    }
     const wrap = this.bodyEl.createDiv({ cls: "rr-word" });
     if (this.tab === "multi") {
       this.parts.forEach((part, n) => {
@@ -1645,16 +1612,47 @@ const RhymesView = class extends ItemView {
       this.sectionShown = {};
       redraw();
     };
+    this.filterRedraw = refresh;
     this.renderLexScale(controls, refresh);
     const updatePos = this.renderPosChoices(controls, refresh);
+    const more = this.renderMoreFilters(controls);
     const bar = controls.createDiv({ cls: "rr-extra-filters" });
     const redraw = () => {
+      more.body.empty();
       bar.empty();
       results.empty();
-      this.renderFilteredResults(results, bar);
+      this.renderFilteredResults(results, bar, more.body);
       updatePos();
+      more.update();
     };
     redraw();
+  }
+  renderMoreFilters(parent: HTMLElement) {
+    const trigger = parent.createEl("button", { cls: "rr-fbtn rr-more-toggle", type: "button",
+      attr: { "aria-haspopup": "dialog", "aria-expanded": String(this.moreFiltersOpen) } });
+    const summary = trigger.createSpan({ cls: "rr-fbtn-label" });
+    setIcon(trigger.createSpan({ cls: "rr-fbtn-chev" }), "chevron-down");
+    const box = parent.createDiv({ cls: "rr-more-choices", attr: { role: "dialog", "aria-label": t("filterMore") } });
+    const head = box.createDiv({ cls: "rr-filter-head" });
+    head.createSpan({ text: t("filterMore") });
+    const body = box.createDiv({ cls: "rr-more-body" });
+    const expanded = (open: boolean) => {
+      this.moreFiltersOpen = open;
+      trigger.setAttr("aria-expanded", String(open));
+      box.hidden = !open;
+    };
+    expanded(this.moreFiltersOpen);
+    trigger.addEventListener("click", () => expanded(!this.moreFiltersOpen));
+    return {
+      body,
+      update: () => {
+        const n = this.extraFilterCount();
+        summary.setText(n ? t("filterMore") + " · " + n : t("filterMore"));
+        trigger.toggleClass("is-set", n > 0);
+        trigger.setAttr("aria-label", t("filterMoreHint"));
+        trigger.title = t("filterMoreHint");
+      }
+    };
   }
   renderLexScale(parent: HTMLElement, refresh: () => void) {
     const labels = lexLabels();
@@ -1778,7 +1776,7 @@ const RhymesView = class extends ItemView {
       }
     };
   }
-  renderFilteredResults(host: HTMLElement, bar: HTMLElement) {
+  renderFilteredResults(host: HTMLElement, bar: HTMLElement, extra: HTMLElement) {
     let _a, _b;
     this.cancelCopyTimers();
     const kinds = this.availableKinds();
@@ -1832,7 +1830,7 @@ const RhymesView = class extends ItemView {
       if (this.allitAll.length > 0)
         kindOpts.push(["allit", t("kindAllit")]);
       const kindBtn = this.filterMenu(
-        bar,
+        extra,
         t("kindLabel"),
         (_b = (_a = kindOpts.find(([k]) => k === this.soundKind)) == null ? void 0 : _a[1]) != null ? _b : t("kindAll"),
         this.soundKind !== "all",
@@ -1843,7 +1841,7 @@ const RhymesView = class extends ItemView {
                 this.soundKindPref = val;
                 this.shown = PAGE;
                 this.saveFilters();
-                this.renderSoundResults();
+                this.redrawFilters();
               })
             );
           }
@@ -1855,7 +1853,7 @@ const RhymesView = class extends ItemView {
     }
     const sylOpts: [number, string][] = [[0, t("filterAll")], [1, "1"], [2, "2"], [3, "3"], [4, "4+"]];
     this.filterMenu(
-      bar,
+      extra,
       t("syllables"),
       optLabel(sylOpts, this.sylFilter),
       this.sylFilter !== 0,
@@ -1865,7 +1863,7 @@ const RhymesView = class extends ItemView {
             (it) => it.setTitle(label).setChecked(this.sylFilter === val).onClick(() => {
               this.sylFilter = val;
               this.saveFilters();
-              this.renderSoundResults();
+              this.redrawFilters();
             })
           );
         }
@@ -1882,7 +1880,7 @@ const RhymesView = class extends ItemView {
       ];
       const clausCur = clausOpts.find(([v]) => v === this.clausFilter);
       this.filterMenu(
-        bar,
+        extra,
         t("clausLabel"),
         clausCur ? clausCur[1] : t("filterAll"),
         this.clausFilter !== 0,
@@ -1893,7 +1891,7 @@ const RhymesView = class extends ItemView {
                 this.clausFilter = val;
                 this.shown = PAGE;
                 this.saveFilters();
-                this.renderSoundResults();
+                this.redrawFilters();
               })
             );
           }
@@ -1901,17 +1899,17 @@ const RhymesView = class extends ItemView {
       );
     }
     if (this.plugin.dict.grammar && grammarFields.some(f => !this.posFilter || this.posFilter.includes(f.pos)))
-      this.renderGrammarFilter(bar);
+      this.renderGrammarFilter(extra);
     if (this.plugin.dict.styles) {
       const names = t("styleNames").split("|");
       const selected = this.styleFilter;
-      this.filterMenu(bar, t("filterStyle"), names[Math.log2(selected)] || t("filterAll"), !!selected, menu => {
+      this.filterMenu(extra, t("filterStyle"), names[Math.log2(selected)] || t("filterAll"), !!selected, menu => {
         const choose = (value: number) => {
           this.styleFilter = value;
           this.shown = PAGE;
           this.sectionShown = {};
           this.saveFilters();
-          this.renderSoundResults();
+          this.redrawFilters();
         };
         menu.addItem(it => it.setTitle(t("filterAll")).setChecked(!selected).onClick(() => choose(0)));
         const entries = this.soundList().filter(e => this.passesFilter(e, "style"));
@@ -1930,7 +1928,7 @@ const RhymesView = class extends ItemView {
         on.push(L.mood[this.moodOn]);
       if (this.semOn)
         on.push(this.semFilterLabel(this.semOn));
-      const traitBtn = this.filterMenu(bar, t("traitLabel"), on.length > 0 ? on.join(", ") : t("filterAll"), on.length > 0, (menu) => {
+      const traitBtn = this.filterMenu(extra, t("traitLabel"), on.length > 0 ? on.join(", ") : t("filterAll"), on.length > 0, (menu) => {
         const section = (title: string, all: string, opts: [string, string][], which: "mood" | "sem") => {
           menu.addItem((it) => it.setTitle(title).setIsLabel(true));
           menu.addItem((it) => it.setTitle(t("filterAll")).setChecked(all === "").onClick(() => this.setTrait(which, "")));
@@ -1948,13 +1946,13 @@ const RhymesView = class extends ItemView {
       traitBtn.title = t("traitHint");
     }
     if (list.some((e) => this.relatedWords.has(e.word)) || this.semanticOnly) {
-      const semBtn = bar.createEl("button", { cls: "rr-semtoggle" + (this.semanticOnly ? " is-active" : ""), text: t("semanticOnly") });
+      const semBtn = extra.createEl("button", { cls: "rr-semtoggle" + (this.semanticOnly ? " is-active" : ""), text: t("semanticOnly") });
       semBtn.title = t("semanticHint");
       semBtn.addEventListener("click", () => {
         this.semanticOnly = !this.semanticOnly;
         this.shown = PAGE;
         this.saveFilters();
-        this.renderSoundResults();
+        this.redrawFilters();
       });
     }
     if (this.filtersActive()) {
@@ -1962,7 +1960,7 @@ const RhymesView = class extends ItemView {
       clr.title = t("resetFiltersHint");
       clr.addEventListener("click", () => {
         this.clearFilters();
-        this.renderSoundResults();
+        this.redrawFilters();
       });
     }
     bar.createSpan({ cls: "rr-count", text: `${list.length}${t("rhymesCount")}` });
@@ -2092,7 +2090,7 @@ const RhymesView = class extends ItemView {
         this.shown = PAGE;
         this.sectionShown = {};
         this.saveFilters();
-        this.renderSoundResults();
+        this.redrawFilters();
       };
       menu.addItem(it => it.setTitle(t("filterAll")).setChecked(!selected).onClick(() => choose(0)));
       const list = this.soundList().filter(e => this.passesFilter(e, "grammar")), labels = POS_LABEL();
