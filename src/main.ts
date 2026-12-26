@@ -2,6 +2,8 @@ import { MarkdownView, Notice, Plugin, PluginSettingTab, Setting, ToggleComponen
 import type { App, Debouncer, Editor, PluginManifest, SettingControl, SettingDefinition, SettingDefinitionGroup, SettingDefinitionItem, SettingGroup, TAbstractFile, TFolder, WorkspaceLeaf } from "obsidian";
 import type { DictKind, LocalDict } from "./dict";
 import { RhymeDict } from "./dict";
+import { rememberVersion } from "./dictUpdates";
+import type { UpdatePlan } from "./dictUpdates";
 import { t } from "./i18n";
 import { markStress } from "./phonetics";
 import { isSpeakerLine } from "./partner";
@@ -15,6 +17,7 @@ export interface RhymesSettings {
   lexShow: boolean[];
   /** База URL для скачивания словаря из релиза. */
   dictUrl: string;
+  dictUpdates: "manual" | "notify" | "auto";
   /** Панель сама показывает рифмы к последнему слову строки, где стоит курсор. */
   followCursor: boolean;
   filterSyl: number;
@@ -41,7 +44,8 @@ interface PersistedData {
   localDicts?: LocalDict[];
 }
 
-const DEFAULT_SETTINGS = {
+const DEFAULT_SETTINGS: RhymesSettings = {
+  dictUpdates: "notify",
   doubleCopyMs: 400,
   lexShow: [true, true, true, false],
   dictUrl: "https://github.com/mrrepac/russian-rhymes/releases/download/dict/",
@@ -277,11 +281,16 @@ const RussianRhymesPlugin = class extends Plugin {
       this.navArmed = false;
     });
     this.addSettingTab(new RhymesSettingTab(this.app, this));
+    this.register(() => {
+      this.stopped = true;
+      this.updateSettingsView = undefined;
+      this.clearUpdate();
+    });
     this.app.workspace.onLayoutReady(() => {
       // хранилище проиндексировано только сейчас — до этого настоящий регистр папки не узнать
       void this.syncDictDirCase().then(() => this.applyDictDirStyle());
       void this.ensureViewInSidebar(false);
-      void this.startupPreload();
+      void this.startupPreload().then(() => this.startUpdateChecks());
     });
   }
   /**
@@ -320,6 +329,8 @@ const RussianRhymesPlugin = class extends Plugin {
       : [];
     const stored: Partial<RhymesSettings> = (_a = data == null ? void 0 : data.settings) != null ? _a : {};
     this.settings = Object.assign({}, DEFAULT_SETTINGS, stored);
+    if (typeof this.settings.dictUrl !== "string")
+      this.settings.dictUrl = DEFAULT_SETTINGS.dictUrl;
     /*
      * Слои лексики. Смотрим на ЗАПИСАННОЕ значение, а не на итог слияния: после
      * Object.assign в lexShow всегда лежит годный массив из умолчаний, поэтому проверка
@@ -332,6 +343,8 @@ const RussianRhymesPlugin = class extends Plugin {
       this.settings.lexShow = [true, true, true, this.settings.showRare === true];
     else
       this.settings.lexShow = stored.lexShow.slice();
+    if (!["notify", "manual", "auto"].includes(this.settings.dictUpdates))
+      this.settings.dictUpdates = "notify";
     delete this.settings.showRare;
     delete this.settings.pageSize;
     // генератор — пасхалка, а не настройка: раньше «фристайл» открывал раздел навсегда,
@@ -662,19 +675,128 @@ const RussianRhymesPlugin = class extends Plugin {
     else
       leaf.view.focusSearch();
   }
-  /**
-   * Скачать словарь с настроенного URL (для мобильного/новой установки, где папки
-   * dict/ нет). onProgress — индикатор; возвращает true, если после загрузки словарь готов.
-   */
-  async downloadDict(onProgress?: (done: number, total: number, name: string) => void) {
+  private checking = false;
+  private stopped = false;
+  private prompt: Notice | null = null;
+  private transfer: Promise<{ ok: boolean; failed: string[] }> | null = null;
+  pendingUpdate: UpdatePlan | null = null;
+  updateSettingsView?: () => void;
+
+  private lastCheck = 0;
+  private get checkKey() {
+    return "russian-rhymes:last-check:" + this.app.vault.getName() + ":" + this.dict.targetDictDir();
+  }
+  private markChecked() {
+    this.lastCheck = Date.now();
+    try { activeWindow.localStorage.setItem(this.checkKey, String(this.lastCheck)); }
+    catch { /* локальное хранилище может быть отключено */ }
+  }
+  clearUpdate() {
+    this.prompt?.hide();
+    this.prompt = null;
+    this.pendingUpdate = null;
+    this.updateSettingsView?.();
+  }
+  private startUpdateChecks() {
+    if (this.stopped) return;
+    void this.checkDictionary();
+    this.registerInterval(window.setInterval((): void => { void this.checkDictionary(); }, 60 * 60 * 1000));
+  }
+  async checkDictionary(manual = false) {
+    if (this.checking || this.transfer || this.stopped) return;
+    if (!this.settings.dictUrl.trim()) {
+      if (manual) new Notice(t("upError"));
+      return;
+    }
+    const mode = this.settings.dictUpdates;
+    if (!manual) {
+      if (mode === "manual") return;
+      let last = this.lastCheck;
+      try { last = Number(activeWindow.localStorage.getItem(this.checkKey)) || last; }
+      catch { /* остаётся отметка текущего запуска */ }
+      const elapsed = Date.now() - last;
+      if (elapsed >= 0 && elapsed < 86400000) return;
+    }
+    this.checking = true;
+    const url = this.settings.dictUrl;
+    const dir = this.dict.targetDictDir();
     try {
-      const report = await this.dict.downloadDict(this.settings.dictUrl, onProgress);
-      await this.dict.reloadAfterDownload();
-      // «готов» и «всё скачалось» — разные вещи: словарь запускается и с недостачей,
-      // поэтому список недошедших файлов идёт наверх отдельно и называется поимённо
+      const local = await this.dict.localDictionary();
+      if (!local.installed || this.stopped || this.transfer) return;
+      if (!manual) this.markChecked();
+      const plan = await this.dict.updatePlan(url);
+      if (this.stopped || this.transfer || url !== this.settings.dictUrl || dir !== this.dict.targetDictDir()
+          || (!manual && mode !== this.settings.dictUpdates)) return;
+      if (!plan.installed || (!manual && !plan.manifest.version)) return;
+      if (manual) this.markChecked();
+      this.clearUpdate();
+      if (!plan.changes.length) {
+        // В версиях до 2.8.1 скачивание не сохраняло files.json.
+        if (plan.manifest.version && local.version !== plan.manifest.version)
+          await rememberVersion(this.app.vault.adapter, plan);
+        this.updateSettingsView?.();
+        if (manual) new Notice(t("upCurrent"));
+        return;
+      }
+      this.pendingUpdate = plan;
+      this.updateSettingsView?.();
+      if (mode === "auto" && !manual) {
+        await this.runUpdate(plan);
+        return;
+      }
+      const body = activeDocument.createDocumentFragment();
+      body.createDiv({ text: this.updateSummary(plan) });
+      const button = body.createEl("button", { text: t("upNow"), cls: "mod-cta rr-update-button" });
+      button.addEventListener("click", () => {
+        if (this.pendingUpdate === plan) void this.runUpdate(plan);
+      });
+      this.prompt = new Notice(body, 20000);
+    } catch (err) {
+      if (manual) new Notice(t("upError"));
+      console.debug("Russian Rhymes: dictionary check failed", err);
+    } finally {
+      this.checking = false;
+    }
+  }
+  updateSummary(plan: UpdatePlan) {
+    return [t("upAvailable"), plan.manifest.version, Math.ceil(plan.bytes / 1048576) + " " + t("unitMb")].filter(Boolean).join(" · ");
+  }
+  async runUpdate(plan?: UpdatePlan) {
+    if (this.transfer || this.stopped || (plan && this.pendingUpdate !== plan)) return;
+    const notice = new Notice(t("dlProgress"), 0);
+    this.clearUpdate();
+    const result = await this.downloadDict((done, total) => notice.setMessage(t("dlProgress") + " " + done + "/" + total), plan);
+    notice.hide();
+    if (this.stopped) return;
+    if (result.failed.length) new Notice(t("dlFailedFiles") + result.failed.join(", "), 10000);
+    else new Notice(result.ok ? (plan ? t("upDone") : t("dlDone")) : t("dlFailed"));
+    // Не сбрасывать показанные слова и очередь генератора посреди фристайла.
+    if (result.ok && !result.failed.length && this.getRhymesView()?.tab !== "gen")
+      this.refreshPanel();
+    this.updateSettingsView?.();
+  }
+  get downloading() { return !!this.transfer; }
+  downloadDict(onProgress?: (done: number, total: number, name: string) => void, plan?: UpdatePlan) {
+    if (!this.transfer) {
+      this.transfer = this.performDownload(onProgress, plan).finally(() => {
+        this.transfer = null;
+        this.updateSettingsView?.();
+      });
+    }
+    return this.transfer;
+  }
+  private async performDownload(onProgress?: (done: number, total: number, name: string) => void, plan?: UpdatePlan) {
+    try {
+      const report = await this.dict.downloadDict(this.settings.dictUrl, onProgress, plan);
+      if (!report.failed.length) this.markChecked();
+      if (this.stopped) return { ok: false, failed: report.failed };
+      if (!report.failed.length || this.dict.status !== "ready") {
+        await this.dict.reloadAfterDownload();
+        if (this.startupMode() === "full") await this.dict.loadHeavy();
+      }
       return { ok: this.dict.status === "ready", failed: report.failed };
-    } catch (e) {
-      console.error("Russian Rhymes: dict download failed", e);
+    } catch (err) {
+      console.error("Russian Rhymes: dict download failed", err);
       return { ok: false, failed: [] };
     }
   }
@@ -736,7 +858,12 @@ const RhymesSettingTab = class extends PluginSettingTab {
             desc: t("settingUrlDesc"),
             control: { type: "text", key: "dictUrl" }
           },
-          { name: t("dlDict"), desc: t("dlDesc"), render: (setting) => this.renderDownload(setting) },
+          {
+            name: t("upMode"), desc: t("upModeDesc"),
+            control: { type: "dropdown", key: "dictUpdates", defaultValue: "notify",
+              options: { notify: t("upNotify"), auto: t("upAuto"), manual: t("upManual") } }
+          },
+          { name: t("upVersion"), desc: t("dlDesc"), render: (setting) => this.renderDownload(setting) },
           { name: t("mainFolder"), desc: t("mainFolderDesc"), render: (setting) => this.renderFolder(setting, "main") },
           { name: t("invFiles"), desc: t("invDesc"), render: (setting) => this.renderInventory(setting) },
           { name: t("stressTitle"), desc: t("stressDesc"), render: (setting) => this.renderStresses(setting) }
@@ -881,29 +1008,48 @@ const RhymesSettingTab = class extends PluginSettingTab {
     // настройки адресуются строковым ключом — так устроен декларативный API
     (this.plugin.settings as unknown as Record<string, unknown>)[key] = v;
     await this.plugin.saveSettings();
+    if (key === "dictUpdates" && v === "auto" && this.plugin.pendingUpdate)
+      await this.plugin.runUpdate(this.plugin.pendingUpdate);
+    else if (key === "dictUrl" || key === "dictUpdates") {
+      this.plugin.clearUpdate();
+      if (key === "dictUpdates" && v !== "manual")
+        void this.plugin.checkDictionary();
+    }
     if (key === "hideDictDir")
       this.plugin.applyDictDirStyle();
     // добавить в память можно сразу, освободить — только перезапуском
     if (key === "startupLoad" && v === "full")
       void this.plugin.dict.loadHeavy();
   }
-  /** Кнопка скачивания словаря: гасится на время работы, прогресс идёт в Notice. */
   renderDownload(setting: Setting) {
+    const plugin = this.plugin;
     setting.addButton((btn) => {
-      btn.setButtonText(t("dlBtn")).setCta();
-      btn.onClick(async () => {
+      let installed = false;
+      const refresh = async () => {
+        const local = await plugin.dict.localDictionary().catch((): null => null);
+        if (!local) {
+          setting.setDesc(t("upError"));
+          return;
+        }
+        if (plugin.updateSettingsView !== refresh) return;
+        installed = local.installed;
+        const status = installed ? (local.version || t("upUnknown")) : t("dlDesc");
+        setting.setDesc(plugin.pendingUpdate ? status + " · " + plugin.updateSummary(plugin.pendingUpdate) : status);
+        btn.setButtonText(plugin.pendingUpdate ? t("upNow") : installed ? t("upCheck") : t("dlBtn"));
+        btn.setDisabled(plugin.downloading);
+      };
+      plugin.updateSettingsView = refresh;
+      void refresh();
+      btn.setDisabled(true).setCta().onClick(async () => {
         btn.setDisabled(true);
-        const notice = new Notice(t("dlProgress"), 0);
-        const res = await this.plugin.downloadDict((done, total) => notice.setMessage(`${t("dlProgress")} ${done}/${total}`));
-        notice.hide();
-        if (res.failed.length)
-          new Notice(t("dlFailedFiles") + res.failed.join(", "), 1e4);
-        else
-          new Notice(res.ok ? t("dlDone") : t("dlFailed"));
-        btn.setDisabled(false);
-        this.plugin.refreshPanel();
-        // список файлов после закачки врал бы, если бы остался прежним
-        this.refresh();
+        try {
+          if (plugin.pendingUpdate) await plugin.runUpdate(plugin.pendingUpdate);
+          else if (installed) await plugin.checkDictionary(true);
+          else await plugin.runUpdate();
+        } finally {
+          await refresh();
+          this.refresh();
+        }
       });
     });
   }
@@ -931,6 +1077,11 @@ const RhymesSettingTab = class extends PluginSettingTab {
    */
   async changeMainFolder(value: string) {
     const dict = this.plugin.dict;
+    if (this.plugin.downloading) {
+      new Notice(t("dlProgress"));
+      return;
+    }
+    this.plugin.clearUpdate();
     const old = dict.activeDictDir;
     dict.setMainDir(value);
     this.plugin.settings.mainDictDir = dict.mainDir;
@@ -950,6 +1101,7 @@ const RhymesSettingTab = class extends PluginSettingTab {
     new Notice(moved > 0 ? `${t("mainMoved")} ${moved}` : t("mainNothingMoved"));
     this.plugin.applyDictDirStyle();
     await dict.reloadAfterDownload();
+    this.plugin.updateSettingsView?.();
     this.plugin.refreshPanel();
   }
   /** Сменить папку личных словарей и перетащить в неё уже импортированные файлы. */

@@ -27,9 +27,9 @@ __export(main_exports, {
   default: () => main_default
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian4 = require("obsidian");
+var import_obsidian5 = require("obsidian");
 
-// src/dict.ts
+// src/dictUpdates.ts
 var import_obsidian = require("obsidian");
 
 // node_modules/pako/dist/pako.esm.mjs
@@ -4244,6 +4244,144 @@ var gzip_1 = gzip;
 var Inflate_1 = Inflate;
 var ungzip_1 = ungzip;
 
+// src/dictUpdates.ts
+function parseManifest(text) {
+  const data = JSON.parse(text);
+  if (!Array.isArray(data == null ? void 0 : data.files) || !data.files.length)
+    throw new Error("Missing dictionary file list");
+  const files = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const row of data.files) {
+    if (!row || typeof row.name !== "string" || !Number.isSafeInteger(row.size) || row.size <= 0 || seen.has(row.name))
+      throw new Error("Invalid dictionary file");
+    seen.add(row.name);
+    files.push({ name: row.name, size: row.size });
+  }
+  const version = typeof data.version === "string" ? data.version : "";
+  if (version && (!/^\d{4}-\d{2}-\d{2}$/.test(version) || new Date(version).toISOString().slice(0, 10) !== version))
+    throw new Error("Invalid dictionary date");
+  return { version, files };
+}
+var filePath = (dir, name) => (0, import_obsidian.normalizePath)(dir + "/" + name);
+async function installedVersion(adapter, dir) {
+  const path = filePath(dir, "files.json");
+  if (!await adapter.exists(path)) return "";
+  try {
+    return parseManifest(new TextDecoder().decode(await adapter.readBinary(path))).version;
+  } catch (e) {
+    return "";
+  }
+}
+async function planUpdate(adapter, dir, url, allowed) {
+  const base = url.trim().replace(/\/+$/, "") + "/";
+  if (!/^https?:\/\//i.test(base)) throw new Error("Invalid dictionary URL");
+  const manifest = parseManifest((await (0, import_obsidian.requestUrl)({ url: base + "files.json" })).text);
+  const files = manifest.files.filter((f) => allowed.has(f.name));
+  if (manifest.version && files.length !== manifest.files.length)
+    throw new Error("Unsupported dictionary files");
+  if (manifest.version && !["words.txt.gz", "rhymes-v2.txt.gz"].every((n) => files.some((f) => f.name === n)))
+    throw new Error("Incomplete dictionary manifest");
+  if (!files.length) throw new Error("No supported dictionary files");
+  const installed = await adapter.exists(filePath(dir, "words.txt.gz"));
+  const local = installed ? await installedVersion(adapter, dir) : "";
+  if (local && manifest.version && local > manifest.version)
+    throw new Error("Refusing to downgrade the dictionary");
+  const changes = [];
+  for (const f of files) {
+    const stat = await adapter.stat(filePath(dir, f.name));
+    if (!stat || stat.size !== f.size) changes.push(f);
+  }
+  for (const stem of ["forms", "definitions"]) {
+    const pair = files.filter((f) => f.name === stem + ".blk.gz" || f.name === stem + ".blkidx.gz");
+    if (pair.some((f) => changes.includes(f))) {
+      for (const f of pair) if (!changes.includes(f)) changes.push(f);
+    }
+  }
+  return { dir, base, manifest, changes, installed, bytes: changes.reduce((s, f) => s + f.size, 0) };
+}
+async function versionBytes(adapter, plan) {
+  const { version, files } = plan.manifest;
+  if (!version) return;
+  const path = filePath(plan.dir, "files.json");
+  if (await adapter.exists(path)) {
+    const prior = parseManifest(new TextDecoder().decode(await adapter.readBinary(path)));
+    if (!prior.files.some((f) => f.name === "words.txt.gz"))
+      throw new Error("Unrelated files.json in dictionary directory");
+  }
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  return new TextEncoder().encode(JSON.stringify({ version, total, files })).buffer;
+}
+async function rememberVersion(adapter, plan) {
+  const bytes = await versionBytes(adapter, plan);
+  if (bytes) await adapter.writeBinary(filePath(plan.dir, "files.json"), bytes);
+}
+async function installUpdate(adapter, plan, fetchFile, progress) {
+  var _a2;
+  const { dir, base, manifest, changes, installed } = plan;
+  const failed = [];
+  const suffix = ".rr-" + Date.now();
+  const staged = [], replaced = [], backups = [];
+  const cleanup = async (path) => {
+    try {
+      if (await adapter.exists(path)) await adapter.remove(path);
+    } catch (err2) {
+      console.warn("Russian Rhymes: cleanup", path, err2);
+    }
+  };
+  let done = 0;
+  try {
+    for (const f of manifest.files) {
+      if (changes.includes(f)) {
+        const path = filePath(dir, f.name);
+        try {
+          const buf = await fetchFile(base + f.name, f.size);
+          if (buf.byteLength !== f.size || !((_a2 = ungzip_1(new Uint8Array(buf))) == null ? void 0 : _a2.length))
+            throw new Error("Invalid dictionary download");
+          if (installed) staged.push(path);
+          await adapter.writeBinary(installed ? path + suffix : path, buf);
+        } catch (err2) {
+          console.error("Russian Rhymes: download failed", f.name, err2);
+          failed.push(f.name);
+        }
+      }
+      progress == null ? void 0 : progress(++done, manifest.files.length, f.name);
+    }
+    if (!failed.length) {
+      const bytes = await versionBytes(adapter, plan);
+      if (bytes) {
+        const path = filePath(dir, "files.json");
+        if (installed) staged.push(path);
+        await adapter.writeBinary(installed ? path + suffix : path, bytes);
+      }
+      for (const path of staged) {
+        if (await adapter.exists(path)) {
+          await adapter.rename(path, path + suffix + ".old");
+          backups.push(path);
+        }
+        await adapter.rename(path + suffix, path);
+        replaced.push(path);
+      }
+      for (const path of backups) await cleanup(path + suffix + ".old");
+    }
+  } catch (err2) {
+    for (const path of replaced) await cleanup(path);
+    for (const path of backups) {
+      try {
+        await adapter.rename(path + suffix + ".old", path);
+      } catch (error) {
+        console.error("Russian Rhymes: restore failed", path, error);
+      }
+    }
+    throw err2;
+  } finally {
+    for (const path of staged) await cleanup(path + suffix);
+  }
+  return { total: manifest.files.length, failed };
+}
+
+// src/dict.ts
+var import_obsidian2 = require("obsidian");
+
 // src/phonetics.js
 var VOWELS = "\u0430\u0435\u0451\u0438\u043E\u0443\u044B\u044D\u044E\u044F";
 function countSyllables(w) {
@@ -5113,12 +5251,6 @@ function findLine(idx, prefix) {
   }
   return null;
 }
-function isDictFileList(v) {
-  return Array.isArray(v) && v.every((f) => {
-    const row = f;
-    return !!row && typeof row.name === "string" && typeof row.size === "number";
-  });
-}
 var RhymeDict = class {
   constructor(app, pluginDir) {
     this.app = app;
@@ -5315,9 +5447,9 @@ var RhymeDict = class {
     for (const { name, set } of heavy) {
       if (this.hasBlocks(name))
         continue;
-      let raw = await this.readGz(name + ".txt.gz");
+      let raw = await this.readGz(name + ".blk.gz");
       if (raw === null)
-        raw = await this.readGz(name + ".blk.gz");
+        raw = await this.readGz(name + ".txt.gz");
       if (raw !== null)
         set(buildIndex(raw));
     }
@@ -5515,12 +5647,12 @@ var RhymeDict = class {
    */
   setLocalDir(dir) {
     const clean = (dir != null ? dir : "").trim().replace(/^[/\\]+|[/\\]+$/g, "");
-    this.localDir = clean ? (0, import_obsidian.normalizePath)(clean) : "";
+    this.localDir = clean ? (0, import_obsidian2.normalizePath)(clean) : "";
   }
   /** Папка основного словаря внутри хранилища; пусто — прежнее место в папке плагина. */
   setMainDir(dir) {
     const clean = (dir != null ? dir : "").trim().replace(/^[/\\]+|[/\\]+$/g, "");
-    this.mainDir = clean ? (0, import_obsidian.normalizePath)(clean) : "";
+    this.mainDir = clean ? (0, import_obsidian2.normalizePath)(clean) : "";
   }
   /** Куда словарь должен лечь по настройкам. */
   targetDictDir() {
@@ -5528,11 +5660,11 @@ var RhymeDict = class {
   }
   /** Прежнее место — папка плагина. */
   legacyDictDir() {
-    return (0, import_obsidian.normalizePath)(`${this.pluginDir}/dict`);
+    return (0, import_obsidian2.normalizePath)(`${this.pluginDir}/dict`);
   }
   /** Файл словаря там, где он реально нашёлся при загрузке (до неё — прежнее место). */
   dictPath(name) {
-    return (0, import_obsidian.normalizePath)(`${this.activeDictDir || this.legacyDictDir()}/${name}`);
+    return (0, import_obsidian2.normalizePath)(`${this.activeDictDir || this.legacyDictDir()}/${name}`);
   }
   /**
    * Где словарь лежит на самом деле: сначала папка из настроек, иначе прежнее место.
@@ -5541,7 +5673,7 @@ var RhymeDict = class {
   async resolveDictDir() {
     const adapter = this.app.vault.adapter;
     for (const dir of [this.targetDictDir(), this.legacyDictDir()]) {
-      if (await adapter.exists((0, import_obsidian.normalizePath)(`${dir}/words.txt.gz`))) {
+      if (await adapter.exists((0, import_obsidian2.normalizePath)(`${dir}/words.txt.gz`))) {
         this.activeDictDir = dir;
         return;
       }
@@ -5581,8 +5713,8 @@ var RhymeDict = class {
     await this.ensureDictDir(dst);
     let moved = 0, done = 0;
     for (const n of names) {
-      const from = (0, import_obsidian.normalizePath)(`${oldDir}/${n}`);
-      const to = (0, import_obsidian.normalizePath)(`${dst}/${n}`);
+      const from = (0, import_obsidian2.normalizePath)(`${oldDir}/${n}`);
+      const to = (0, import_obsidian2.normalizePath)(`${dst}/${n}`);
       done++;
       if (onProgress)
         onProgress(done, names.length, n);
@@ -5600,11 +5732,11 @@ var RhymeDict = class {
     return moved;
   }
   localFilePath(id) {
-    return this.localDir ? (0, import_obsidian.normalizePath)(`${this.localDir}/local-${id}.txt.gz`) : this.legacyLocalPath(id);
+    return this.localDir ? (0, import_obsidian2.normalizePath)(`${this.localDir}/local-${id}.txt.gz`) : this.legacyLocalPath(id);
   }
   /** Прежнее место — внутри папки плагина. */
   legacyLocalPath(id) {
-    return (0, import_obsidian.normalizePath)(`${this.pluginDir}/dict/local-${id}.txt.gz`);
+    return (0, import_obsidian2.normalizePath)(`${this.pluginDir}/dict/local-${id}.txt.gz`);
   }
   /** Файл словаря лежит на месте, но не читается — его надо ввозить из .dsl заново. */
   isLocalBroken(id) {
@@ -5620,7 +5752,7 @@ var RhymeDict = class {
   /** Создать папку под личные словари (в хранилище или, если она не задана, в плагине). */
   async ensureLocalDir() {
     const adapter = this.app.vault.adapter;
-    const dir = this.localDir || (0, import_obsidian.normalizePath)(`${this.pluginDir}/dict`);
+    const dir = this.localDir || (0, import_obsidian2.normalizePath)(`${this.pluginDir}/dict`);
     let path = "";
     for (const part of dir.split("/")) {
       path = path ? `${path}/${part}` : part;
@@ -5637,7 +5769,7 @@ var RhymeDict = class {
     const adapter = this.app.vault.adapter;
     let moved = 0;
     for (const d of this.manifest) {
-      const src = oldDir ? (0, import_obsidian.normalizePath)(`${oldDir}/local-${d.id}.txt.gz`) : this.legacyLocalPath(d.id);
+      const src = oldDir ? (0, import_obsidian2.normalizePath)(`${oldDir}/local-${d.id}.txt.gz`) : this.legacyLocalPath(d.id);
       const dst = this.localFilePath(d.id);
       if (src === dst || await adapter.exists(dst) || !await adapter.exists(src))
         continue;
@@ -5651,57 +5783,28 @@ var RhymeDict = class {
     }
     return moved;
   }
-  /**
-   * Скачать файлы словаря с baseUrl (GitHub-релиз) в папку dict/. Личные словари
-   * (local-*) не трогаются. Возобновляемо: уже скачанный файл нужного размера
-   * пропускается. onProgress(done, total, name) — для индикатора. Возвращает отчёт:
-   * недошедшие файлы названы поимённо, а не превращаются в одно «не удалось скачать».
-   */
-  async downloadDict(baseUrl, onProgress) {
+  async localDictionary() {
+    await this.resolveDictDir();
+    const dir = this.activeDictDir;
     const adapter = this.app.vault.adapter;
-    const dir = this.targetDictDir();
-    await this.ensureDictDir(dir);
-    this.activeDictDir = dir;
-    const base = baseUrl.trim().replace(/\/+$/, "") + "/";
-    const listResp = await (0, import_obsidian.requestUrl)({ url: base + "files.json" });
-    const files = JSON.parse(listResp.text).files;
-    if (!isDictFileList(files) || files.length === 0)
-      throw new Error("empty files.json");
-    let done = 0;
-    const failed = [];
-    const step = (name) => {
-      if (onProgress)
-        onProgress(++done, files.length, name);
-    };
+    const installed = await adapter.exists((0, import_obsidian2.normalizePath)(dir + "/words.txt.gz"));
+    return { dir, installed, version: installed ? await installedVersion(adapter, dir) : "" };
+  }
+  async updatePlan(url) {
+    const allowed = /* @__PURE__ */ new Set(["rhymes.txt.gz"]);
+    for (const spec of this.shardSpecs())
+      for (const names of spec.variants)
+        for (const name of names) allowed.add(name);
+    await this.resolveDictDir();
+    return planUpdate(this.app.vault.adapter, this.activeDictDir, url, allowed);
+  }
+  async downloadDict(baseUrl, onProgress, checked) {
+    const plan = checked != null ? checked : await this.updatePlan(baseUrl);
+    if (plan.dir !== this.activeDictDir || plan.base !== baseUrl.trim().replace(/\/+$/, "") + "/")
+      throw new Error("Dictionary location changed");
+    await this.ensureDictDir(plan.dir);
     this.invalidateInventory();
-    for (const f of files) {
-      if (!/^[\w-]+\.(txt|blk|blkidx)\.gz$/.test(f.name) || f.name.startsWith("local-")) {
-        step(f.name);
-        continue;
-      }
-      const path = (0, import_obsidian.normalizePath)(`${dir}/${f.name}`);
-      if (await adapter.exists(path)) {
-        const stat = await adapter.stat(path);
-        if (stat && stat.size === f.size) {
-          step(f.name);
-          continue;
-        }
-      }
-      try {
-        const buf = await this.fetchChunked(base + f.name, f.size);
-        try {
-          ungzip_1(new Uint8Array(buf));
-        } catch (e) {
-          throw new Error(`corrupt download (bad gzip): ${f.name}`);
-        }
-        await adapter.writeBinary(path, buf);
-      } catch (e) {
-        console.error(`Russian Rhymes: ${f.name} \u043D\u0435 \u0441\u043A\u0430\u0447\u0430\u043B\u0441\u044F`, e);
-        failed.push(f.name);
-      }
-      step(f.name);
-    }
-    return { total: files.length, failed };
+    return installUpdate(this.app.vault.adapter, plan, (url, size) => this.fetchChunked(url, size), onProgress);
   }
   /**
    * Скачать файл, дробя на Range-куски (~3 МБ), чтобы мобильный requestUrl не держал
@@ -5711,12 +5814,12 @@ var RhymeDict = class {
   async fetchChunked(url, size) {
     const CHUNK = 3 * 1024 * 1024;
     if (size <= CHUNK)
-      return (await (0, import_obsidian.requestUrl)({ url })).arrayBuffer;
+      return (await (0, import_obsidian2.requestUrl)({ url })).arrayBuffer;
     const out = new Uint8Array(size);
     let off = 0;
     while (off < size) {
       const end = Math.min(off + CHUNK, size) - 1;
-      const resp = await (0, import_obsidian.requestUrl)({ url, headers: { Range: `bytes=${off}-${end}` } });
+      const resp = await (0, import_obsidian2.requestUrl)({ url, headers: { Range: `bytes=${off}-${end}` } });
       const chunk = new Uint8Array(resp.arrayBuffer);
       if (chunk.length === 0)
         throw new Error(`empty chunk at ${off} for ${url}`);
@@ -5738,6 +5841,7 @@ var RhymeDict = class {
     this.defs = null;
     this.blocks.clear();
     this.blockCache.clear();
+    this.yoMap.clear();
     await this.load();
   }
   /** Разбор generator.txt.gz: секции «#n»/«#v»/«#a», строки «слово\tслой». */
@@ -6526,19 +6630,32 @@ var RhymeDict = class {
 };
 
 // src/i18n.ts
-var import_obsidian2 = require("obsidian");
+var import_obsidian3 = require("obsidian");
 var en = {
   panelTitle: "Russian Rhymes",
   searchPlaceholder: "double Ctrl+C on a word",
-  dictMissing: "Dictionary files not found. Tap the button below to download them (~78 MB).",
+  dictMissing: "Dictionary files not found. Tap the button below to download them (~84 MB).",
   dictLoading: "Loading dictionary\u2026",
   defsLoading: "Loading meanings and word forms\u2026",
   defsFailed: "Could not load meanings and word forms.",
-  dlHeading: "Dictionary download",
+  dlHeading: "Dictionary",
+  upMode: "Dictionary updates",
+  upModeDesc: "Check the file list daily. Automatic downloads may use mobile data.",
+  upManual: "Manual only",
+  upNotify: "Notify me",
+  upAuto: "Download automatically",
+  upVersion: "Installed dictionary",
+  upUnknown: "Date unknown. Check for updates to identify this copy.",
+  upCheck: "Check for updates",
+  upNow: "Update",
+  upAvailable: "Dictionary update available",
+  upCurrent: "Your dictionary is up to date.",
+  upError: "Could not check the dictionary. Check your connection and dictionary URL.",
+  upDone: "Dictionary updated.",
   settingUrl: "Dictionary URL",
-  settingUrlDesc: "Where to fetch the dictionary from when the dict/ folder is missing (e.g. on mobile). GitHub release base URL.",
-  dlDict: "Download dictionary (~78 MB)",
-  dlDesc: "Download the dictionary files into the plugin folder (needed on mobile / a fresh install).",
+  settingUrlDesc: "Base URL for dictionary downloads and update checks.",
+  dlDict: "Download dictionary (~84 MB)",
+  dlDesc: "No dictionary installed. The first download is about 84 MB.",
   dlBtn: "Download",
   dlProgress: "Downloading\u2026",
   dlDone: "Dictionary downloaded",
@@ -6550,7 +6667,7 @@ var en = {
   invMissing: "no file",
   invBroken: "corrupt",
   invTotal: "On disk:",
-  invHint: "Press \xABDownload\xBB: files already on disk are skipped.",
+  invHint: "Check for updates in settings to download missing files.",
   unitMb: "MB",
   unitKb: "KB",
   noticeMissingShards: "Dictionary files missing: ",
@@ -6769,15 +6886,28 @@ var en = {
 var ru = {
   panelTitle: "\u0420\u0438\u0444\u043C\u044B",
   searchPlaceholder: "\u0434\u0432\u0430\u0436\u0434\u044B Ctrl+C \u043D\u0430 \u0441\u043B\u043E\u0432\u0435",
-  dictMissing: "\u0424\u0430\u0439\u043B\u044B \u0441\u043B\u043E\u0432\u0430\u0440\u044F \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043A\u043D\u043E\u043F\u043A\u0443 \u043D\u0438\u0436\u0435, \u0447\u0442\u043E\u0431\u044B \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0445 (~78 \u041C\u0411).",
+  dictMissing: "\u0424\u0430\u0439\u043B\u044B \u0441\u043B\u043E\u0432\u0430\u0440\u044F \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043A\u043D\u043E\u043F\u043A\u0443 \u043D\u0438\u0436\u0435, \u0447\u0442\u043E\u0431\u044B \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0445 (~84 \u041C\u0411).",
   dictLoading: "\u0421\u043B\u043E\u0432\u0430\u0440\u044C \u0437\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u0442\u0441\u044F\u2026",
   defsLoading: "\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u044E\u0442\u0441\u044F \u0442\u043E\u043B\u043A\u043E\u0432\u0430\u043D\u0438\u044F \u0438 \u0444\u043E\u0440\u043C\u044B \u0441\u043B\u043E\u0432\u0430\u2026",
   defsFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0442\u043E\u043B\u043A\u043E\u0432\u0430\u043D\u0438\u044F \u0438 \u0444\u043E\u0440\u043C\u044B \u0441\u043B\u043E\u0432\u0430.",
-  dlHeading: "\u0421\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u0435 \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
+  dlHeading: "\u0421\u043B\u043E\u0432\u0430\u0440\u044C",
+  upMode: "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
+  upModeDesc: "\u0420\u0430\u0437 \u0432 \u0441\u0443\u0442\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u0435\u0442 \u0441\u043F\u0438\u0441\u043E\u043A \u0444\u0430\u0439\u043B\u043E\u0432. \u0410\u0432\u0442\u043E\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043C\u043E\u0436\u0435\u0442 \u0440\u0430\u0441\u0445\u043E\u0434\u043E\u0432\u0430\u0442\u044C \u043C\u043E\u0431\u0438\u043B\u044C\u043D\u044B\u0439 \u0442\u0440\u0430\u0444\u0438\u043A.",
+  upManual: "\u0422\u043E\u043B\u044C\u043A\u043E \u0432\u0440\u0443\u0447\u043D\u0443\u044E",
+  upNotify: "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u044F\u0442\u044C",
+  upAuto: "\u0421\u043A\u0430\u0447\u0438\u0432\u0430\u0442\u044C \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438",
+  upVersion: "\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044B\u0439 \u0441\u043B\u043E\u0432\u0430\u0440\u044C",
+  upUnknown: "\u0414\u0430\u0442\u0430 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F, \u0447\u0442\u043E\u0431\u044B \u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C \u0432\u0435\u0440\u0441\u0438\u044E.",
+  upCheck: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F",
+  upNow: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
+  upAvailable: "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
+  upCurrent: "\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u044F\u044F \u0432\u0435\u0440\u0441\u0438\u044F \u0441\u043B\u043E\u0432\u0430\u0440\u044F.",
+  upError: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u0430\u0434\u0440\u0435\u0441 \u0441\u043B\u043E\u0432\u0430\u0440\u044F.",
+  upDone: "\u0421\u043B\u043E\u0432\u0430\u0440\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D.",
   settingUrl: "\u0410\u0434\u0440\u0435\u0441 \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
-  settingUrlDesc: "\u041E\u0442\u043A\u0443\u0434\u0430 \u0441\u043A\u0430\u0447\u0438\u0432\u0430\u0442\u044C \u0441\u043B\u043E\u0432\u0430\u0440\u044C, \u0435\u0441\u043B\u0438 \u043F\u0430\u043F\u043A\u0438 dict/ \u043D\u0435\u0442 (\u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440, \u043D\u0430 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0435). \u0411\u0430\u0437\u0430 URL GitHub-\u0440\u0435\u043B\u0438\u0437\u0430.",
-  dlDict: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0441\u043B\u043E\u0432\u0430\u0440\u044C (~78 \u041C\u0411)",
-  dlDesc: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0444\u0430\u0439\u043B\u044B \u0441\u043B\u043E\u0432\u0430\u0440\u044F \u0432 \u043F\u0430\u043F\u043A\u0443 \u043F\u043B\u0430\u0433\u0438\u043D\u0430 (\u043D\u0443\u0436\u043D\u043E \u043D\u0430 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0435 / \u043F\u0440\u0438 \u043D\u043E\u0432\u043E\u0439 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0435).",
+  settingUrlDesc: "\u0410\u0434\u0440\u0435\u0441 \u0434\u043B\u044F \u0441\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u044F \u0441\u043B\u043E\u0432\u0430\u0440\u044F \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0439.",
+  dlDict: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0441\u043B\u043E\u0432\u0430\u0440\u044C (~84 \u041C\u0411)",
+  dlDesc: "\u0421\u043B\u043E\u0432\u0430\u0440\u044C \u0435\u0449\u0451 \u043D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D. \u041F\u0435\u0440\u0432\u0430\u044F \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0437\u0430\u0439\u043C\u0451\u0442 \u043E\u043A\u043E\u043B\u043E 84 \u041C\u0411.",
   dlBtn: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C",
   dlProgress: "\u0421\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u0435\u2026",
   dlDone: "\u0421\u043B\u043E\u0432\u0430\u0440\u044C \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D",
@@ -6789,7 +6919,7 @@ var ru = {
   invMissing: "\u043D\u0435\u0442 \u0444\u0430\u0439\u043B\u0430",
   invBroken: "\u043F\u043E\u0432\u0440\u0435\u0436\u0434\u0451\u043D",
   invTotal: "\u041D\u0430 \u0434\u0438\u0441\u043A\u0435:",
-  invHint: "\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u0421\u043A\u0430\u0447\u0430\u0442\u044C\xBB: \u0443\u0436\u0435 \u0441\u043A\u0430\u0447\u0430\u043D\u043D\u044B\u0435 \u0444\u0430\u0439\u043B\u044B \u043F\u0440\u043E\u043F\u0443\u0441\u043A\u0430\u044E\u0442\u0441\u044F.",
+  invHint: "\u0427\u0442\u043E\u0431\u044B \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u044E\u0449\u0438\u0435 \u0444\u0430\u0439\u043B\u044B, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0432 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445.",
   unitMb: "\u041C\u0411",
   unitKb: "\u041A\u0411",
   noticeMissingShards: "\u041D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u0444\u0430\u0439\u043B\u043E\u0432 \u0441\u043B\u043E\u0432\u0430\u0440\u044F: ",
@@ -7006,7 +7136,7 @@ var ru = {
   stressReset: "\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0432\u0441\u0435"
 };
 function t(key) {
-  const lang = import_obsidian2.moment.locale();
+  const lang = import_obsidian3.moment.locale();
   return (lang && lang.startsWith("ru") ? ru : en)[key];
 }
 
@@ -7029,7 +7159,7 @@ function isSpeakerLine(text) {
 }
 
 // src/view.ts
-var import_obsidian3 = require("obsidian");
+var import_obsidian4 = require("obsidian");
 var VIEW_TYPE_RHYMES = "russian-rhymes-view";
 var stripStress = (s) => s.replace(/́/g, "");
 var queryWord = (raw) => {
@@ -7140,9 +7270,9 @@ var STASH_MAX = 60;
 var LONG_PRESS_MS = 500;
 var LONG_PRESS_SLOP = 10;
 var COPY_NOTICE_MS = 600;
-var insertHint = () => t(import_obsidian3.Platform.isMobile ? "insertHintTouch" : "insertHint");
-var dragHint = () => import_obsidian3.Platform.isMobile ? "" : " \xB7 " + t("dragHint");
-var stashHint = () => import_obsidian3.Platform.isMobile ? "" : " \xB7 " + t("stashAddHint");
+var insertHint = () => t(import_obsidian4.Platform.isMobile ? "insertHintTouch" : "insertHint");
+var dragHint = () => import_obsidian4.Platform.isMobile ? "" : " \xB7 " + t("dragHint");
+var stashHint = () => import_obsidian4.Platform.isMobile ? "" : " \xB7 " + t("stashAddHint");
 var KIND_HINT = () => ({
   all: t("kindAllHint"),
   exact: t("rhymesHint"),
@@ -7157,7 +7287,7 @@ function optLabel(opts, value) {
   const hit = opts.find(([v]) => v === value);
   return hit ? hit[1] : t("filterAll");
 }
-var RhymesView = class extends import_obsidian3.ItemView {
+var RhymesView = class extends import_obsidian4.ItemView {
   // отложенные таймеры клика (копия) и долгого нажатия (вставка) — гасим при закрытии/перерисовке
   constructor(leaf, plugin) {
     super(leaf);
@@ -7246,7 +7376,7 @@ var RhymesView = class extends import_obsidian3.ItemView {
     root.addClass("rr-panel");
     const head = root.createDiv({ cls: "rr-head" });
     const search = head.createDiv({ cls: "rr-search" });
-    (0, import_obsidian3.setIcon)(search.createSpan({ cls: "rr-search-icon" }), "search");
+    (0, import_obsidian4.setIcon)(search.createSpan({ cls: "rr-search-icon" }), "search");
     this.inputEl = search.createEl("input", {
       cls: "rr-input",
       attr: { type: "text", placeholder: t("searchPlaceholder"), enterkeyhint: "search", spellcheck: "false" }
@@ -7254,17 +7384,17 @@ var RhymesView = class extends import_obsidian3.ItemView {
     this.registerDomEvent(this.inputEl, "keydown", (e) => {
       if (e.key === "Enter") {
         void this.showWord(this.inputEl.value);
-        if (import_obsidian3.Platform.isMobile)
+        if (import_obsidian4.Platform.isMobile)
           this.inputEl.blur();
       }
     });
     this.registerDomEvent(this.inputEl, "input", () => this.updateClear());
     this.clearBtn = search.createSpan({ cls: "rr-clear" });
-    (0, import_obsidian3.setIcon)(this.clearBtn, "x");
+    (0, import_obsidian4.setIcon)(this.clearBtn, "x");
     this.clearBtn.setAttr("aria-label", t("clearSearch"));
     this.registerDomEvent(this.clearBtn, "click", () => this.clearSearch());
     this.followBtn = head.createDiv({ cls: "rr-follow" });
-    (0, import_obsidian3.setIcon)(this.followBtn, "crosshair");
+    (0, import_obsidian4.setIcon)(this.followBtn, "crosshair");
     this.followBtn.setAttr("aria-label", t("followHint"));
     this.registerDomEvent(this.followBtn, "click", () => void this.plugin.setFollow(!this.plugin.settings.followCursor));
     this.updateFollowBtn();
@@ -7283,7 +7413,7 @@ var RhymesView = class extends import_obsidian3.ItemView {
     const ro = new ResizeObserver(() => this.fitTabs());
     ro.observe(this.bodyEl);
     this.register(() => ro.disconnect());
-    if (import_obsidian3.Platform.isMobile)
+    if (import_obsidian4.Platform.isMobile)
       this.registerSwipe();
     this.updateClear();
     this.renderBody();
@@ -7890,7 +8020,7 @@ var RhymesView = class extends import_obsidian3.ItemView {
     const copy = row.createEl("button", { cls: "rr-fbtn", text: t("stashCopy") });
     copy.addEventListener("click", () => {
       void this.writeClipboard(this.stashText()).then((ok) => {
-        new import_obsidian3.Notice(ok ? t("stashCopied") + this.stash.length : t("copyFail"));
+        new import_obsidian4.Notice(ok ? t("stashCopied") + this.stash.length : t("copyFail"));
       });
     });
     const clr = row.createEl("button", { cls: "rr-fclear", text: t("stashClear") });
@@ -7906,7 +8036,7 @@ var RhymesView = class extends import_obsidian3.ItemView {
       return;
     const editor = this.plugin.getEditor();
     if (!editor) {
-      new import_obsidian3.Notice(t("noEditor"));
+      new import_obsidian4.Notice(t("noEditor"));
       return;
     }
     const at = editor.getCursor("to");
@@ -7916,9 +8046,9 @@ var RhymesView = class extends import_obsidian3.ItemView {
     editor.replaceRange(out, end, end);
     const lines = out.split("\n");
     editor.setCursor({ line: at.line + lines.length - 1, ch: lines[lines.length - 1].length });
-    if (!import_obsidian3.Platform.isMobile)
+    if (!import_obsidian4.Platform.isMobile)
       editor.focus();
-    new import_obsidian3.Notice(t("stashInserted") + text.split("\n").length);
+    new import_obsidian4.Notice(t("stashInserted") + text.split("\n").length);
   }
   /** Скачивание словаря по кнопке с экрана «нет словаря». */
   async downloadFromPanel(btn, prog) {
@@ -7927,7 +8057,7 @@ var RhymesView = class extends import_obsidian3.ItemView {
     const res = await this.plugin.downloadDict((done, total) => prog.setText(`${t("dlProgress")} ${done}/${total}`));
     if (res.ok) {
       if (res.failed.length)
-        new import_obsidian3.Notice(t("dlFailedFiles") + res.failed.join(", "), 1e4);
+        new import_obsidian4.Notice(t("dlFailedFiles") + res.failed.join(", "), 1e4);
       if (this.word)
         await this.showWord(this.word);
       else
@@ -7977,9 +8107,9 @@ var RhymesView = class extends import_obsidian3.ItemView {
     this.lastCopiedAt = Date.now();
     void this.writeClipboard(w).then((ok) => {
       if (!ok)
-        new import_obsidian3.Notice(t("copyFail"));
+        new import_obsidian4.Notice(t("copyFail"));
       else if (!again)
-        new import_obsidian3.Notice(t("copied") + w);
+        new import_obsidian4.Notice(t("copied") + w);
     });
   }
   /** Async Clipboard, иначе фолбэк execCommand: мобильный webview часто отклоняет
@@ -8012,7 +8142,7 @@ var RhymesView = class extends import_obsidian3.ItemView {
   insertWord(text) {
     const editor = this.plugin.getEditor();
     if (!editor) {
-      new import_obsidian3.Notice(t("noEditor"));
+      new import_obsidian4.Notice(t("noEditor"));
       return;
     }
     let from = editor.getCursor("from");
@@ -8027,9 +8157,9 @@ var RhymesView = class extends import_obsidian3.ItemView {
     const out = /^[А-ЯЁ]/.test(editor.getRange(from, to)) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
     editor.replaceRange(out, from, to);
     editor.setCursor({ line: from.line, ch: from.ch + out.length });
-    if (!import_obsidian3.Platform.isMobile)
+    if (!import_obsidian4.Platform.isMobile)
       editor.focus();
-    new import_obsidian3.Notice(t("inserted") + out, 1500);
+    new import_obsidian4.Notice(t("inserted") + out, 1500);
   }
   /**
    * Долгое нажатие по слову (телефон, где нет Alt) — вставка в заметку. Возвращает флаг
@@ -8171,7 +8301,7 @@ var RhymesView = class extends import_obsidian3.ItemView {
     const posLabel = POS_LABEL();
     if (this.navPos > 0) {
       const back = this.bodyEl.createEl("button", { cls: "rr-back" });
-      (0, import_obsidian3.setIcon)(back, "arrow-left");
+      (0, import_obsidian4.setIcon)(back, "arrow-left");
       back.setAttr("aria-label", t("back") + this.navStack[this.navPos - 1]);
       back.addEventListener("click", () => this.goBack());
     }
@@ -8616,9 +8746,9 @@ var RhymesView = class extends import_obsidian3.ItemView {
     const btn = parent.createEl("button", { cls: "rr-fbtn" + (active ? " is-set" : "") });
     btn.createSpan({ cls: "rr-fbtn-label", text: label + ":" });
     btn.createSpan({ cls: "rr-fbtn-val", text: value });
-    (0, import_obsidian3.setIcon)(btn.createSpan({ cls: "rr-fbtn-chev" }), "chevron-down");
+    (0, import_obsidian4.setIcon)(btn.createSpan({ cls: "rr-fbtn-chev" }), "chevron-down");
     btn.addEventListener("click", () => {
-      const menu = new import_obsidian3.Menu();
+      const menu = new import_obsidian4.Menu();
       build(menu);
       const r = btn.getBoundingClientRect();
       menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
@@ -9174,6 +9304,7 @@ function convertDsl(data, type) {
 
 // src/main.ts
 var DEFAULT_SETTINGS = {
+  dictUpdates: "notify",
   doubleCopyMs: 400,
   lexShow: [true, true, true, false],
   dictUrl: "https://github.com/mrrepac/russian-rhymes/releases/download/dict/",
@@ -9193,9 +9324,15 @@ var DEFAULT_SETTINGS = {
 };
 var FOLLOW_DELAY_MS = 500;
 var MIN_FOLLOW_LEN = 3;
-var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
+var RussianRhymesPlugin = class extends import_obsidian5.Plugin {
   constructor(app, manifest) {
     super(app, manifest);
+    this.checking = false;
+    this.stopped = false;
+    this.prompt = null;
+    this.transfer = null;
+    this.pendingUpdate = null;
+    this.lastCheck = 0;
     this.settings = DEFAULT_SETTINGS;
     this.userStress = {};
     this.localDicts = [];
@@ -9203,7 +9340,7 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
     this.hiddenDirs = [];
     this.dirObserver = null;
     this.navArmed = false;
-    this.followSync = (0, import_obsidian4.debounce)(() => this.syncFromCursor(), FOLLOW_DELAY_MS, true);
+    this.followSync = (0, import_obsidian5.debounce)(() => this.syncFromCursor(), FOLLOW_DELAY_MS, true);
     this.lastFollowKey = "";
     this.badWarned = "";
     this.missingWarned = "";
@@ -9257,7 +9394,7 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
       name: t("cmdStashCopy"),
       checkCallback: withStash((v) => {
         void v.writeClipboard(v.stashText()).then((ok) => {
-          new import_obsidian4.Notice(ok ? t("stashCopied") + v.stash.length : t("copyFail"));
+          new import_obsidian5.Notice(ok ? t("stashCopied") + v.stash.length : t("copyFail"));
         });
       })
     });
@@ -9371,10 +9508,15 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
       this.navArmed = false;
     });
     this.addSettingTab(new RhymesSettingTab(this.app, this));
+    this.register(() => {
+      this.stopped = true;
+      this.updateSettingsView = void 0;
+      this.clearUpdate();
+    });
     this.app.workspace.onLayoutReady(() => {
       void this.syncDictDirCase().then(() => this.applyDictDirStyle());
       void this.ensureViewInSidebar(false);
-      void this.startupPreload();
+      void this.startupPreload().then(() => this.startUpdateChecks());
     });
   }
   /**
@@ -9404,10 +9546,14 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
     this.localDicts = data && Array.isArray(data.localDicts) ? data.localDicts.map((d) => ({ ...d, enabled: d.enabled !== false, kind: d.kind === "syns" ? "syns" : "defs" })) : [];
     const stored = (_a2 = data == null ? void 0 : data.settings) != null ? _a2 : {};
     this.settings = Object.assign({}, DEFAULT_SETTINGS, stored);
+    if (typeof this.settings.dictUrl !== "string")
+      this.settings.dictUrl = DEFAULT_SETTINGS.dictUrl;
     if (!Array.isArray(stored.lexShow) || stored.lexShow.length !== 4)
       this.settings.lexShow = [true, true, true, this.settings.showRare === true];
     else
       this.settings.lexShow = stored.lexShow.slice();
+    if (!["notify", "manual", "auto"].includes(this.settings.dictUpdates))
+      this.settings.dictUpdates = "notify";
     delete this.settings.showRare;
     delete this.settings.pageSize;
     delete this.settings.genUnlocked;
@@ -9433,7 +9579,7 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
     if (!bad.length || key === this.badWarned)
       return;
     this.badWarned = key;
-    new import_obsidian4.Notice(t("noticeBadDicts") + key, 1e4);
+    new import_obsidian5.Notice(t("noticeBadDicts") + key, 1e4);
   }
   /**
    * Сказать про недостающие файлы самого словаря. Отсутствие шарда — не ошибка загрузки:
@@ -9446,7 +9592,7 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
     if (!missing.length || key === this.missingWarned)
       return;
     this.missingWarned = key;
-    new import_obsidian4.Notice(t("noticeMissingShards") + missing.map((n) => shardTitle(n)).join(", "), 1e4);
+    new import_obsidian5.Notice(t("noticeMissingShards") + missing.map((n) => shardTitle(n)).join(", "), 1e4);
   }
   async saveSettings() {
     const data = { settings: this.settings, userStress: this.userStress, localDicts: this.localDicts };
@@ -9466,7 +9612,7 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
   /** Слово из выделения/под курсором активного редактора, иначе из window-выделения. */
   grabWord() {
     let _a2, _b2;
-    const mv = this.app.workspace.getActiveViewOfType(import_obsidian4.MarkdownView);
+    const mv = this.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
     let raw = "";
     if (mv)
       raw = this.rawFromEditor(mv.editor);
@@ -9494,11 +9640,11 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
    */
   getEditor() {
     let _a2;
-    const mv = this.app.workspace.getActiveViewOfType(import_obsidian4.MarkdownView);
+    const mv = this.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
     if (mv)
       return mv.getMode() === "source" ? mv.editor : null;
     const view = (_a2 = this.app.workspace.getMostRecentLeaf()) == null ? void 0 : _a2.view;
-    if (view instanceof import_obsidian4.MarkdownView && view.getMode() === "source")
+    if (view instanceof import_obsidian5.MarkdownView && view.getMode() === "source")
       return view.editor;
     return null;
   }
@@ -9512,7 +9658,7 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
     this.settings.followCursor = on;
     await this.saveSettings();
     (_a2 = this.getRhymesView()) == null ? void 0 : _a2.updateFollowBtn();
-    new import_obsidian4.Notice(t(on ? "followOn" : "followOff"));
+    new import_obsidian5.Notice(t(on ? "followOn" : "followOff"));
     if (!on)
       return;
     const leaf = await this.ensureViewInSidebar(true);
@@ -9521,7 +9667,7 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
     if (this.dict.status === "idle" || this.dict.status === "loading")
       await this.dict.load();
     if (this.dict.status !== "ready") {
-      new import_obsidian4.Notice(t("dictMissing"));
+      new import_obsidian5.Notice(t("dictMissing"));
       return;
     }
     (_b2 = this.getRhymesView()) == null ? void 0 : _b2.leaveGenerator();
@@ -9537,10 +9683,10 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
     const view = this.getRhymesView();
     if (!view || !view.containerEl.isShown())
       return;
-    let mv = this.app.workspace.getActiveViewOfType(import_obsidian4.MarkdownView);
+    let mv = this.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
     if (!mv && useRecent) {
       const leaf = this.app.workspace.getMostRecentLeaf();
-      if (leaf && leaf.view instanceof import_obsidian4.MarkdownView)
+      if (leaf && leaf.view instanceof import_obsidian5.MarkdownView)
         mv = leaf.view;
     }
     if (!mv || mv.getMode() !== "source")
@@ -9722,22 +9868,134 @@ var RussianRhymesPlugin = class extends import_obsidian4.Plugin {
     else
       leaf.view.focusSearch();
   }
-  /**
-   * Скачать словарь с настроенного URL (для мобильного/новой установки, где папки
-   * dict/ нет). onProgress — индикатор; возвращает true, если после загрузки словарь готов.
-   */
-  async downloadDict(onProgress) {
+  get checkKey() {
+    return "russian-rhymes:last-check:" + this.app.vault.getName() + ":" + this.dict.targetDictDir();
+  }
+  markChecked() {
+    this.lastCheck = Date.now();
     try {
-      const report = await this.dict.downloadDict(this.settings.dictUrl, onProgress);
-      await this.dict.reloadAfterDownload();
-      return { ok: this.dict.status === "ready", failed: report.failed };
+      activeWindow.localStorage.setItem(this.checkKey, String(this.lastCheck));
     } catch (e) {
-      console.error("Russian Rhymes: dict download failed", e);
+    }
+  }
+  clearUpdate() {
+    var _a2, _b2;
+    (_a2 = this.prompt) == null ? void 0 : _a2.hide();
+    this.prompt = null;
+    this.pendingUpdate = null;
+    (_b2 = this.updateSettingsView) == null ? void 0 : _b2.call(this);
+  }
+  startUpdateChecks() {
+    if (this.stopped) return;
+    void this.checkDictionary();
+    this.registerInterval(window.setInterval(() => {
+      void this.checkDictionary();
+    }, 60 * 60 * 1e3));
+  }
+  async checkDictionary(manual = false) {
+    var _a2, _b2;
+    if (this.checking || this.transfer || this.stopped) return;
+    if (!this.settings.dictUrl.trim()) {
+      if (manual) new import_obsidian5.Notice(t("upError"));
+      return;
+    }
+    const mode = this.settings.dictUpdates;
+    if (!manual) {
+      if (mode === "manual") return;
+      let last = this.lastCheck;
+      try {
+        last = Number(activeWindow.localStorage.getItem(this.checkKey)) || last;
+      } catch (e) {
+      }
+      const elapsed = Date.now() - last;
+      if (elapsed >= 0 && elapsed < 864e5) return;
+    }
+    this.checking = true;
+    const url = this.settings.dictUrl;
+    const dir = this.dict.targetDictDir();
+    try {
+      const local = await this.dict.localDictionary();
+      if (!local.installed || this.stopped || this.transfer) return;
+      if (!manual) this.markChecked();
+      const plan = await this.dict.updatePlan(url);
+      if (this.stopped || this.transfer || url !== this.settings.dictUrl || dir !== this.dict.targetDictDir() || !manual && mode !== this.settings.dictUpdates) return;
+      if (!plan.installed || !manual && !plan.manifest.version) return;
+      if (manual) this.markChecked();
+      this.clearUpdate();
+      if (!plan.changes.length) {
+        if (plan.manifest.version && local.version !== plan.manifest.version)
+          await rememberVersion(this.app.vault.adapter, plan);
+        (_a2 = this.updateSettingsView) == null ? void 0 : _a2.call(this);
+        if (manual) new import_obsidian5.Notice(t("upCurrent"));
+        return;
+      }
+      this.pendingUpdate = plan;
+      (_b2 = this.updateSettingsView) == null ? void 0 : _b2.call(this);
+      if (mode === "auto" && !manual) {
+        await this.runUpdate(plan);
+        return;
+      }
+      const body = activeDocument.createDocumentFragment();
+      body.createDiv({ text: this.updateSummary(plan) });
+      const button = body.createEl("button", { text: t("upNow"), cls: "mod-cta rr-update-button" });
+      button.addEventListener("click", () => {
+        if (this.pendingUpdate === plan) void this.runUpdate(plan);
+      });
+      this.prompt = new import_obsidian5.Notice(body, 2e4);
+    } catch (err2) {
+      if (manual) new import_obsidian5.Notice(t("upError"));
+      console.debug("Russian Rhymes: dictionary check failed", err2);
+    } finally {
+      this.checking = false;
+    }
+  }
+  updateSummary(plan) {
+    return [t("upAvailable"), plan.manifest.version, Math.ceil(plan.bytes / 1048576) + " " + t("unitMb")].filter(Boolean).join(" \xB7 ");
+  }
+  async runUpdate(plan) {
+    var _a2, _b2;
+    if (this.transfer || this.stopped || plan && this.pendingUpdate !== plan) return;
+    const notice = new import_obsidian5.Notice(t("dlProgress"), 0);
+    this.clearUpdate();
+    const result = await this.downloadDict((done, total) => notice.setMessage(t("dlProgress") + " " + done + "/" + total), plan);
+    notice.hide();
+    if (this.stopped) return;
+    if (result.failed.length) new import_obsidian5.Notice(t("dlFailedFiles") + result.failed.join(", "), 1e4);
+    else new import_obsidian5.Notice(result.ok ? plan ? t("upDone") : t("dlDone") : t("dlFailed"));
+    if (result.ok && !result.failed.length && ((_a2 = this.getRhymesView()) == null ? void 0 : _a2.tab) !== "gen")
+      this.refreshPanel();
+    (_b2 = this.updateSettingsView) == null ? void 0 : _b2.call(this);
+  }
+  get downloading() {
+    return !!this.transfer;
+  }
+  downloadDict(onProgress, plan) {
+    if (!this.transfer) {
+      this.transfer = this.performDownload(onProgress, plan).finally(() => {
+        var _a2;
+        this.transfer = null;
+        (_a2 = this.updateSettingsView) == null ? void 0 : _a2.call(this);
+      });
+    }
+    return this.transfer;
+  }
+  async performDownload(onProgress, plan) {
+    try {
+      const report = await this.dict.downloadDict(this.settings.dictUrl, onProgress, plan);
+      if (!report.failed.length) this.markChecked();
+      if (this.stopped) return { ok: false, failed: report.failed };
+      if (!report.failed.length || this.dict.status !== "ready") {
+        await this.dict.reloadAfterDownload();
+        if (this.startupMode() === "full") await this.dict.loadHeavy();
+      }
+      return { ok: this.dict.status === "ready", failed: report.failed };
+    } catch (err2) {
+      console.error("Russian Rhymes: dict download failed", err2);
       return { ok: false, failed: [] };
     }
   }
 };
-var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
+var RhymesSettingTab = class extends import_obsidian5.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -9792,7 +10050,17 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
             desc: t("settingUrlDesc"),
             control: { type: "text", key: "dictUrl" }
           },
-          { name: t("dlDict"), desc: t("dlDesc"), render: (setting) => this.renderDownload(setting) },
+          {
+            name: t("upMode"),
+            desc: t("upModeDesc"),
+            control: {
+              type: "dropdown",
+              key: "dictUpdates",
+              defaultValue: "notify",
+              options: { notify: t("upNotify"), auto: t("upAuto"), manual: t("upManual") }
+            }
+          },
+          { name: t("upVersion"), desc: t("dlDesc"), render: (setting) => this.renderDownload(setting) },
           { name: t("mainFolder"), desc: t("mainFolderDesc"), render: (setting) => this.renderFolder(setting, "main") },
           { name: t("invFiles"), desc: t("invDesc"), render: (setting) => this.renderInventory(setting) },
           { name: t("stressTitle"), desc: t("stressDesc"), render: (setting) => this.renderStresses(setting) }
@@ -9835,13 +10103,13 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
     const group = item;
     if (group.type === "group" || group.type === "list") {
       if (group.heading)
-        new import_obsidian4.Setting(host).setName(group.heading).setHeading();
+        new import_obsidian5.Setting(host).setName(group.heading).setHeading();
       for (const sub of group.items || [])
         this.renderLegacyItem(host, sub);
       return;
     }
     const def = item;
-    const setting = new import_obsidian4.Setting(host);
+    const setting = new import_obsidian5.Setting(host);
     setting.setName(def.name);
     if (def.desc)
       setting.setDesc(def.desc);
@@ -9931,27 +10199,47 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
       v = typeof v === "string" && STARTUP_KEYS.includes(v) ? v : DEFAULT_SETTINGS.startupLoad;
     this.plugin.settings[key] = v;
     await this.plugin.saveSettings();
+    if (key === "dictUpdates" && v === "auto" && this.plugin.pendingUpdate)
+      await this.plugin.runUpdate(this.plugin.pendingUpdate);
+    else if (key === "dictUrl" || key === "dictUpdates") {
+      this.plugin.clearUpdate();
+      if (key === "dictUpdates" && v !== "manual")
+        void this.plugin.checkDictionary();
+    }
     if (key === "hideDictDir")
       this.plugin.applyDictDirStyle();
     if (key === "startupLoad" && v === "full")
       void this.plugin.dict.loadHeavy();
   }
-  /** Кнопка скачивания словаря: гасится на время работы, прогресс идёт в Notice. */
   renderDownload(setting) {
+    const plugin = this.plugin;
     setting.addButton((btn) => {
-      btn.setButtonText(t("dlBtn")).setCta();
-      btn.onClick(async () => {
+      let installed = false;
+      const refresh = async () => {
+        const local = await plugin.dict.localDictionary().catch(() => null);
+        if (!local) {
+          setting.setDesc(t("upError"));
+          return;
+        }
+        if (plugin.updateSettingsView !== refresh) return;
+        installed = local.installed;
+        const status = installed ? local.version || t("upUnknown") : t("dlDesc");
+        setting.setDesc(plugin.pendingUpdate ? status + " \xB7 " + plugin.updateSummary(plugin.pendingUpdate) : status);
+        btn.setButtonText(plugin.pendingUpdate ? t("upNow") : installed ? t("upCheck") : t("dlBtn"));
+        btn.setDisabled(plugin.downloading);
+      };
+      plugin.updateSettingsView = refresh;
+      void refresh();
+      btn.setDisabled(true).setCta().onClick(async () => {
         btn.setDisabled(true);
-        const notice = new import_obsidian4.Notice(t("dlProgress"), 0);
-        const res = await this.plugin.downloadDict((done, total) => notice.setMessage(`${t("dlProgress")} ${done}/${total}`));
-        notice.hide();
-        if (res.failed.length)
-          new import_obsidian4.Notice(t("dlFailedFiles") + res.failed.join(", "), 1e4);
-        else
-          new import_obsidian4.Notice(res.ok ? t("dlDone") : t("dlFailed"));
-        btn.setDisabled(false);
-        this.plugin.refreshPanel();
-        this.refresh();
+        try {
+          if (plugin.pendingUpdate) await plugin.runUpdate(plugin.pendingUpdate);
+          else if (installed) await plugin.checkDictionary(true);
+          else await plugin.runUpdate();
+        } finally {
+          await refresh();
+          this.refresh();
+        }
       });
     });
   }
@@ -9978,7 +10266,13 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
    * поэтому с индикатором; по дороге читать словарь нельзя — сбрасываем его после.
    */
   async changeMainFolder(value) {
+    var _a2, _b2;
     const dict = this.plugin.dict;
+    if (this.plugin.downloading) {
+      new import_obsidian5.Notice(t("dlProgress"));
+      return;
+    }
+    this.plugin.clearUpdate();
     const old = dict.activeDictDir;
     dict.setMainDir(value);
     this.plugin.settings.mainDictDir = dict.mainDir;
@@ -9987,7 +10281,7 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
       this.plugin.applyDictDirStyle();
       return;
     }
-    const notice = new import_obsidian4.Notice(t("mainMoving"), 0);
+    const notice = new import_obsidian5.Notice(t("mainMoving"), 0);
     let moved = 0;
     try {
       moved = await dict.relocateDict(old, (done, total, name) => notice.setMessage(`${t("mainMoving")} ${done}/${total} \xB7 ${name}`));
@@ -9995,9 +10289,10 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
       console.error("Russian Rhymes: \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u0441\u043B\u043E\u0432\u0430\u0440\u044C", e);
     }
     notice.hide();
-    new import_obsidian4.Notice(moved > 0 ? `${t("mainMoved")} ${moved}` : t("mainNothingMoved"));
+    new import_obsidian5.Notice(moved > 0 ? `${t("mainMoved")} ${moved}` : t("mainNothingMoved"));
     this.plugin.applyDictDirStyle();
     await dict.reloadAfterDownload();
+    (_b2 = (_a2 = this.plugin).updateSettingsView) == null ? void 0 : _b2.call(_a2);
     this.plugin.refreshPanel();
   }
   /** Сменить папку личных словарей и перетащить в неё уже импортированные файлы. */
@@ -10013,10 +10308,10 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
       const moved = await dict.relocateLocalDicts(old);
       await this.plugin.syncDictDirCase();
       this.plugin.applyDictDirStyle();
-      new import_obsidian4.Notice(t("locMoved") + moved);
+      new import_obsidian5.Notice(t("locMoved") + moved);
     } catch (e) {
       console.error("Russian Rhymes: moving personal dictionaries failed", e);
-      new import_obsidian4.Notice(t("locMoveFail"));
+      new import_obsidian5.Notice(t("locMoveFail"));
     }
     this.refresh();
   }
@@ -10138,7 +10433,7 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
       if (!d.enabled)
         row.addClass("is-off");
       const grip = row.createSpan({ cls: "rr-dictgrip", attr: { "aria-label": t("locReorderHint") } });
-      (0, import_obsidian4.setIcon)(grip, "grip-vertical");
+      (0, import_obsidian5.setIcon)(grip, "grip-vertical");
       grip.addEventListener("mousedown", () => row.setAttr("draggable", "true"));
       const nameInput = row.createEl("input", { cls: "rr-dictname", attr: { type: "text", spellcheck: "false" } });
       nameInput.value = d.name;
@@ -10165,7 +10460,7 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
           wordsEl.title = t("locNoFileHint");
         });
       }
-      const toggle = new import_obsidian4.ToggleComponent(row);
+      const toggle = new import_obsidian5.ToggleComponent(row);
       toggle.toggleEl.addClass("rr-dicttoggle");
       toggle.setTooltip(t("locToggleHint"));
       toggle.setValue(d.enabled).onChange((v) => {
@@ -10176,7 +10471,7 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
         this.plugin.refreshPanel();
       });
       const del = row.createSpan({ cls: "rr-dictdel", attr: { "aria-label": t("btnClear") } });
-      (0, import_obsidian4.setIcon)(del, "trash");
+      (0, import_obsidian5.setIcon)(del, "trash");
       del.addEventListener("click", () => void this.removeDict(d.id));
       row.addEventListener("dragstart", (e) => {
         let _a2;
@@ -10224,7 +10519,7 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
     if (!from || !to)
       return;
     if (from.kind === "syns" !== (to.kind === "syns")) {
-      new import_obsidian4.Notice(t("locKindHint"));
+      new import_obsidian5.Notice(t("locKindHint"));
       return;
     }
     const ids = this.plugin.localDicts.map((d) => d.id);
@@ -10243,7 +10538,7 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
     this.refresh();
   }
   async importFiles(files, kind) {
-    new import_obsidian4.Notice(t("noticeConverting"));
+    new import_obsidian5.Notice(t("noticeConverting"));
     await new Promise((r) => activeWindow.setTimeout(r, 30));
     let added = 0;
     let updated = 0;
@@ -10276,11 +10571,11 @@ var RhymesSettingTab = class extends import_obsidian4.PluginSettingTab {
       }
     }
     if (added + updated === 0) {
-      new import_obsidian4.Notice(t("noticeBadDsl"));
+      new import_obsidian5.Notice(t("noticeBadDsl"));
       return;
     }
     if (updated > 0)
-      new import_obsidian4.Notice(t("noticeDictUpdated") + updated);
+      new import_obsidian5.Notice(t("noticeDictUpdated") + updated);
     await this.plugin.saveSettings();
     this.plugin.refreshPanel();
     this.refresh();

@@ -29,15 +29,15 @@ An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): r
 
 In the panel: single-click a word to copy it, double-click to jump into its rhymes, right-click to add it to the stash. After a double `Ctrl+C`, keep holding `Ctrl` and tap `Alt` to cycle through the sections (`Ctrl + ← / →` and horizontal swipe on mobile also work).
 
-## The dictionary (one-time download)
+## Dictionary and updates
 
-Obsidian installs only the plugin code (`main.js`, `manifest.json`, `styles.css`). The dictionary itself (~78 MB) is **downloaded on first use** from this repository's GitHub release:
+Obsidian installs only the plugin code (`main.js`, `manifest.json`, `styles.css`). The dictionary itself (~84 MB) is **downloaded on first use** from this repository's GitHub release:
 
-- When you open the panel without a dictionary, tap **Download dictionary (~78 MB)** — a progress indicator is shown.
+- When you open the panel without a dictionary, tap **Download dictionary (~84 MB)** — a progress indicator is shown.
 - The files are stored inside the plugin folder and never leave your device afterwards.
 - The download URL is configurable in Settings if you want to self-host the dictionary.
 
-The download is a manual, explicit step so it never eats mobile data or storage without your consent.
+The first download is manual. By default, the plugin checks the dictionary file list once a day and offers an update. In **Settings → Russian Rhymes → Dictionary updates**, choose **Manual only** to disable background requests or **Download automatically** to install changes without prompting. You can also check for updates manually. Lookups work offline.
 
 **Download it once, not once per device.** Obsidian Sync does not reach inside a plugin's folder,
 so by default every device fetches its own copy. Point **Dictionary folder (for sync)** in the

@@ -1,3 +1,5 @@
+import { installedVersion, installUpdate, planUpdate } from "./dictUpdates";
+import type { UpdatePlan } from "./dictUpdates";
 import { normalizePath, requestUrl } from "obsidian";
 import type { App } from "obsidian";
 import { gzip as gzip_1, ungzip as ungzip_1 } from "pako";
@@ -134,11 +136,6 @@ export interface TranslationGroup {
 export interface Translations {
   groups: TranslationGroup[];
 }
-/** Строка files.json релиза словаря: что качать и какого оно размера. */
-interface DictFile {
-  name: string;
-  size: number;
-}
 /**
  * Из чего состоит словарь. Один список на три задачи: по нему идёт загрузка, по нему же
  * настройки показывают, что лежит на диске, и по нему считается, о чём предупредить.
@@ -214,16 +211,6 @@ function findLine(idx: TextIndex, prefix: string): string | null {
       hi = mid - 1;
   }
   return null;
-}
-/**
- * files.json приходит из сети, поэтому его форму проверяем, а не принимаем на веру:
- * иначе имя файла и размер расходятся по коду как any и подставляются куда угодно.
- */
-function isDictFileList(v: unknown): v is DictFile[] {
-  return Array.isArray(v) && v.every((f: unknown) => {
-    const row = f as Partial<DictFile> | null;
-    return !!row && typeof row.name === "string" && typeof row.size === "number";
-  });
 }
 const RhymeDict = class {
   app: App;
@@ -510,9 +497,9 @@ const RhymeDict = class {
         continue;
       // .blk.gz — обычный gzip (склейка членов), читается целиком не хуже .txt.gz.
       // Поэтому в релизе достаточно блочного файла: откат при отсутствии Range берёт его же
-      let raw = await this.readGz(name + ".txt.gz");
+      let raw = await this.readGz(name + ".blk.gz");
       if (raw === null)
-        raw = await this.readGz(name + ".blk.gz");
+        raw = await this.readGz(name + ".txt.gz");
       if (raw !== null)
         set(buildIndex(raw));
     }
@@ -866,65 +853,28 @@ const RhymeDict = class {
     }
     return moved;
   }
-  /**
-   * Скачать файлы словаря с baseUrl (GitHub-релиз) в папку dict/. Личные словари
-   * (local-*) не трогаются. Возобновляемо: уже скачанный файл нужного размера
-   * пропускается. onProgress(done, total, name) — для индикатора. Возвращает отчёт:
-   * недошедшие файлы названы поимённо, а не превращаются в одно «не удалось скачать».
-   */
-  async downloadDict(baseUrl: string, onProgress?: (done: number, total: number, name: string) => void): Promise<DownloadReport> {
+  async localDictionary() {
+    await this.resolveDictDir();
+    const dir = this.activeDictDir;
     const adapter = this.app.vault.adapter;
-    // качаем сразу в папку из настроек: если словарь живёт в хранилище, скачанное
-    // тут же поедет синхронизацией на остальные устройства
-    const dir = this.targetDictDir();
-    await this.ensureDictDir(dir);
-    this.activeDictDir = dir;
-    const base = baseUrl.trim().replace(/\/+$/, "") + "/";
-    const listResp = await requestUrl({ url: base + "files.json" });
-    const files = (JSON.parse(listResp.text) as { files?: unknown }).files;
-    if (!isDictFileList(files) || files.length === 0)
-      throw new Error("empty files.json");
-    let done = 0;
-    const failed: string[] = [];
-    const step = (name: string) => {
-      if (onProgress)
-        onProgress(++done, files.length, name);
-    };
+    const installed = await adapter.exists(normalizePath(dir + "/words.txt.gz"));
+    return { dir, installed, version: installed ? await installedVersion(adapter, dir) : "" };
+  }
+  async updatePlan(url: string) {
+    const allowed = new Set(["rhymes.txt.gz"]);
+    for (const spec of this.shardSpecs())
+      for (const names of spec.variants)
+        for (const name of names) allowed.add(name);
+    await this.resolveDictDir();
+    return planUpdate(this.app.vault.adapter, this.activeDictDir, url, allowed);
+  }
+  async downloadDict(baseUrl: string, onProgress?: (done: number, total: number, name: string) => void, checked?: UpdatePlan): Promise<DownloadReport> {
+    const plan = checked ?? await this.updatePlan(baseUrl);
+    if (plan.dir !== this.activeDictDir || plan.base !== baseUrl.trim().replace(/\/+$/, "") + "/")
+      throw new Error("Dictionary location changed");
+    await this.ensureDictDir(plan.dir);
     this.invalidateInventory();
-    for (const f of files) {
-      // .blk.gz — блочный шард, .blkidx.gz — его индекс; без них словарь не доедет до телефона
-      if (!/^[\w-]+\.(txt|blk|blkidx)\.gz$/.test(f.name) || f.name.startsWith("local-")) {
-        // счётчик всё равно двигаем: иначе «12/16» останавливалось, не дойдя до конца,
-        // и закачка выглядела оборванной там, где просто пропустили чужое имя
-        step(f.name);
-        continue;
-      }
-      const path = normalizePath(`${dir}/${f.name}`);
-      if (await adapter.exists(path)) {
-        const stat = await adapter.stat(path);
-        if (stat && stat.size === f.size) {
-          step(f.name);
-          continue;
-        }
-      }
-      // одна неудача не обрывает остальные: раньше закачка падала на первом же сбое,
-      // и на телефоне это давало половину словаря — с рабочими рифмами, без значений
-      // и без единого слова о том, что случилось
-      try {
-        const buf = await this.fetchChunked(base + f.name, f.size);
-        try {
-          ungzip_1(new Uint8Array(buf));
-        } catch {
-          throw new Error(`corrupt download (bad gzip): ${f.name}`);
-        }
-        await adapter.writeBinary(path, buf);
-      } catch (e) {
-        console.error(`Russian Rhymes: ${f.name} не скачался`, e);
-        failed.push(f.name);
-      }
-      step(f.name);
-    }
-    return { total: files.length, failed };
+    return installUpdate(this.app.vault.adapter, plan, (url, size) => this.fetchChunked(url, size), onProgress);
   }
   /**
    * Скачать файл, дробя на Range-куски (~3 МБ), чтобы мобильный requestUrl не держал
@@ -962,6 +912,7 @@ const RhymeDict = class {
     this.defs = null;
     this.blocks.clear();
     this.blockCache.clear();
+    this.yoMap.clear();
     await this.load();
   }
   /** Разбор generator.txt.gz: секции «#n»/«#v»/«#a», строки «слово\tслой». */

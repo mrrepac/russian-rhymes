@@ -1167,3 +1167,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.notice .rr-update-button {
+  margin-top: var(--size-4-2);
+}
