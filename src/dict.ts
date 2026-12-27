@@ -694,7 +694,7 @@ const RhymeDict = class {
     this.phrasesIdx = null;
     this.idioms = null;
     this.words = buildIndex(wordsRaw);
-    this.rhymes = buildIndex(rhymesRaw);
+    this.yoMap.clear();
     this.rhymeCodes = null;
     this.rhymeClass = null;
     this.rhymeKeyEnd = null;
@@ -730,6 +730,7 @@ const RhymeDict = class {
       else if (await this.fileSize(this.dictPath(file)) !== null)
         this.badShards.add(spec.name);
     }
+    this.rhymes = buildIndex(this.repairYoKeys(rhymesRaw));
     await this.relocateLocalDicts("");
     this.localBad.clear();
     for (const d of this.manifest) {
@@ -1057,7 +1058,8 @@ const RhymeDict = class {
   lemmasOf(word: string) {
     if (!this.lemmas)
       return [];
-    const line = findLine(this.lemmas, word + "	");
+    const line = findLine(this.lemmas, word + "\t") ??
+      (word.includes("ё") && findLine(this.lemmas, word.replace(/ё/g, "е") + "\t"));
     return line ? line.slice(word.length + 1).split(",") : [];
   }
   /**
@@ -1766,10 +1768,55 @@ const RhymeDict = class {
     }
     return null;
   }
-  /** Ёфикация ввода: е-написание -> однозначная ё-версия (береза->берёза); мед/небо/лет не трогает. */
+  // В старой базе у глаголов часто нет ё даже в ударных личных окончаниях.
+  // Учитываем часть речи и место ударения, не затрагиваем «чел», «хотел», «съешь».
+  spokenYo(word: string, stress: number, pos: string) {
+    if (word[stress] !== "е") return word;
+    const mapped = this.yoMap.get(word);
+    if (mapped?.[stress] === "ё") return mapped;
+    // Несколько частых форм без собственной записи в карте лемм.
+    if ((pos === "n" && /^(?:пчел|актер(?:а|у|ом|е|ы|ов|ам|ами|ах)?)$/.test(word)) ||
+        (pos === "a" && word === "тяжел")) return word.slice(0, stress) + "ё" + word.slice(stress + 1);
+    if (pos !== "v") return word;
+    const tail = word.slice(stress);
+    if (/^е(?:шь(?:ся)?|т(?:ся)?|м(?:ся)?|те(?:сь)?)$/.test(tail)) {
+      if (/^е(?:м|шь)/.test(tail) && (stress === 0 || this.lemmasOf(word).some(l => l.endsWith("есть"))))
+        return word;
+    } else if (stress !== word.length - 2 || !/(?:шел|чел|жег|нес|вел)$/.test(word)) {
+      return word;
+    }
+    return word.slice(0, stress) + "ё" + word.slice(stress + 1);
+  }
+  // Переносим только затронутые записи. Индекс рифм группируется по звучанию,
+  // порядок строк ему не важен. Сами .gz на диске остаются прежними.
+  private repairYoKeys(raw: string) {
+    const moved = new Map<string, string[]>();
+    const base = raw.replace(/^э[^\t\n]*\t[^\n]*/gm, line => {
+      const start = line.indexOf("\t") + 1;
+      const keep = line.slice(start).split("|").filter(item => {
+        const [word, s, , pos] = item.split(",");
+        const stress = parseInt(s, 36);
+        const spoken = this.spokenYo(word, stress, pos);
+        if (spoken === word) return true;
+        const { key } = rhymeKey(spoken, stress);
+        if (!moved.has(key)) moved.set(key, []);
+        moved.get(key).push(spoken + item.slice(word.length));
+        return false;
+      });
+      return keep.length ? line.slice(0, start) + keep.join("|") : "";
+    });
+    if (!moved.size) return raw;
+    const rows = Array.from(moved, ([key, entries]) => key + "\t" + entries.join("|"));
+    return base.replace(/\n{2,}/g, "\n").trim() + "\n" + rows.join("\n");
+  }
   normalizeYo(word: string) {
-    let _a;
-    return (_a = this.yoMap.get(word)) != null ? _a : word;
+    const mapped = this.yoMap.get(word);
+    if (mapped) return mapped;
+    if (!word.includes("е") || word.includes("ё")) return word;
+    const variants = this.lookup(word);
+    if (variants?.length !== 1) return word;
+    const { s, p } = variants[0];
+    return this.spokenYo(word, s, p);
   }
   /**
    * Аллитерации: слова с тем же начальным согласным кластером (стр → страна, строка,
@@ -1844,7 +1891,12 @@ const RhymeDict = class {
   lookup(word: string): StressVariant[] | null {
     if (!this.words)
       return null;
-    const line = findLine(this.words, word + "	");
+    const line = findLine(this.words, word + "\t");
+    if (!line && word.includes("ё")) {
+      const plain = word.replace(/ё/g, "е");
+      const matches = this.lookup(plain)?.filter(v => this.spokenYo(plain, v.s, v.p) === word);
+      return matches?.length ? matches : null;
+    }
     if (!line)
       return null;
     return line.slice(word.length + 1).split(";").map((v) => {

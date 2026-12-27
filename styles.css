@@ -178,11 +178,21 @@
   gap: 4px;
 }
 
+.rr-multi-auto,
 .rr-multi-dict,
 .rr-multi-build {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-1);
+}
+
+.rr-multi-auto .rr-multi-count {
+  color: var(--text-normal);
+  font-weight: 600;
+}
+
+.rr-multi-auto .rr-list + .rr-multi-count {
+  margin-top: var(--size-4-1);
 }
 
 .rr-multi-dict {

@@ -10,7 +10,8 @@ export function parseQuery(raw: string, phrase = true) {
   if (!words) return null;
   if (phrase && words.length > 1 && words.every(w => /^[а-яё]/.test(w)))
     return words.join(" ");
-  return words[words.length - 1].replace(/\u0301/g, "");
+  const last = words[words.length - 1];
+  return phrase ? last : last.replace(/\u0301/g, "");
 }
 
 // -1 — без ударения, null — неизвестное слово, требующее выбора гласной.
@@ -18,8 +19,10 @@ export interface Part { word: string; stress: number | null }
 
 function readPart(dict: Dict, raw: string, user?: (word: string) => number | undefined): Part {
   const marked = raw.indexOf("\u0301") - 1;
-  const word = dict.normalizeYo(raw.replace(/\u0301/g, ""));
-  const s = marked >= 0 ? marked : user?.(word);
+  const plain = raw.replace(/\u0301/g, "");
+  const saved = user?.(plain);
+  const word = marked >= 0 || saved != null ? plain : dict.normalizeYo(plain);
+  const s = marked >= 0 ? marked : saved ?? user?.(word);
   if (s != null && VOWELS.includes(word[s])) return { word, stress: s };
   if (UNSTRESSED.has(word) || !countSyllables(word)) return { word, stress: -1 };
   const stress = word.includes("ё") ? word.indexOf("ё") : countSyllables(word) === 1
@@ -27,16 +30,27 @@ function readPart(dict: Dict, raw: string, user?: (word: string) => number | und
   return { word, stress };
 }
 
-export function readPhrase(dict: Dict, query: string, user: (word: string) => number | undefined) {
-  return query.split(" ").map(w => readPart(dict, w, user));
+export function readPhrase(dict: Dict, query: string, user?: (word: string) => number | undefined) {
+  const raw = query.split(" ");
+  const parts = raw.map(w => readPart(dict, w, user));
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (raw[i].includes("\u0301") || user?.(p.word) != null) continue;
+    // Узкие подсказки контекста. Явное и личное ударения всегда имеют приоритет.
+    if (p.word === "сорок" && /^(?:минут|секунд|часов|дней|ночей|лет|раз|рублей|шагов|метров|тысяч|человек|градусов|километров|недель|месяцев)$/.test(parts[i + 1]?.word))
+      p.stress = 1;
+    if (p.word === "глаза" && /^(?:в|мои|твои|свои|наши|ваши|открой|закрой|.*(?:ые|ие))$/.test(parts[i - 1]?.word))
+      p.stress = 4;
+  }
+  return parts;
 }
 
-interface Sound {
+export interface Sound {
   vowels: string; // прописные — ударные
   phones: string; // у фразы — от первой гласной, без пробелов
 }
 
-function sound({ word, stress }: Part): Sound {
+export function sound({ word, stress }: Part): Sound {
   const { toks, st } = transcribe(word, stress);
   let vowels = "", phones = "";
   for (let i = 0; i < toks.length; i++) {
@@ -47,7 +61,9 @@ function sound({ word, stress }: Part): Sound {
     }
     const strong = i === st && stress >= 0;
     let v = t.b;
-    if (stress < 0 && (v === "о" || v === "э")) v = v === "о" ? "а" : "и";
+    if (stress < 0 && (v === "о" || v === "э")) v = v === "о" && !toks[i - 1]?.s ? "а" : "и";
+    // При снятии ударения с конечной ё после й допускаем редукцию до и.
+    if (stress < 0 && word.endsWith("ё") && i === toks.length - 1 && toks[i - 1]?.b === "й") v = "и";
     phones += v;
     if (v === "ы") v = "и";
     if (v === "ъ") v = "а";
@@ -56,12 +72,19 @@ function sound({ word, stress }: Part): Sound {
   return { vowels, phones };
 }
 
-function combine(parts: Sound[]): Sound {
+export function nextTurn(): Promise<void> {
+  // В фоне Chromium ограничивает частоту таймеров. Длинный проход по словарю
+  // разбиваем на задачи, давая обработать ввод между ними.
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  return scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0));
+}
+
+export function combine(parts: Sound[]): Sound {
   const phones = parts.map(p => p.phones).join("").replace(/^[^аэоуыиъ]+/, "");
   return { vowels: parts.map(p => p.vowels).join(""), phones };
 }
 
-function bucket(vowels: string) {
+export function bucket(vowels: string) {
   const i = vowels.search(/[АЭОУИ][^АЭОУИ]*$/);
   return i < 0 ? "" : vowels[i] + (vowels.length - i);
 }
@@ -81,7 +104,7 @@ export async function indexPhrases(dict: Dict): Promise<PhraseIndex> {
     const { text, offsets } = source;
     for (let i = 0; i < offsets.length; i++) {
       if (i % 128 === 0 && performance.now() - start > 10) {
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await nextTurn();
         start = performance.now();
       }
       const line = text.slice(offsets[i], offsets[i + 1]).trim();
@@ -98,6 +121,11 @@ export async function indexPhrases(dict: Dict): Promise<PhraseIndex> {
           }
           return data;
         });
+        if (parts.some(p => p.part.word === "сорок" || p.part.word === "глаза")) {
+          readPhrase(dict, phrase).forEach((part, j) => {
+            if (part.stress !== parts[j].part.stress) parts[j] = { part, ...sound(part) };
+          });
+        }
         if (parts.some(p => p.part.stress === null || (!p.vowels && !UNSTRESSED.has(p.part.word)))) continue;
         const pattern = combine(parts);
         const key = bucket(pattern.vowels);
@@ -116,11 +144,13 @@ export async function indexPhrases(dict: Dict): Promise<PhraseIndex> {
 
 /** Сравниваем слоги справа налево. Последняя ударная и длина заударной части
  * уже совпали в индексе. За лишний безударный затакт снижаем оценку. */
-function rhythm(a: string, b: string) {
+function rhythm(a: string, b: string, loose: boolean) {
   const n = Math.min(a.length, b.length);
   const gap = Math.abs(a.length - b.length);
-  if (gap > 1 || (gap && /[АЭОУИ]/.test((a.length > b.length ? a : b)[0]))) return 0;
-  let cost = gap * 0.65;
+  const pickup = (a.length > b.length ? a : b).slice(0, gap);
+  if (gap > (loose ? 2 : 1) || /[АЭОУИ]/.test(pickup)) return 0;
+  // На короткой рифме совпадения одного-двух слогов недостаточно для слабого затакта.
+  let cost = gap * (n < 3 ? 0.65 : 0.15);
   for (let i = 1; i <= n; i++) {
     const x = a[a.length - i], y = b[b.length - i];
     if (x === y) continue;
@@ -132,32 +162,12 @@ function rhythm(a: string, b: string) {
   return 1 - cost / n;
 }
 
-function ending(s: Sound) {
+export function ending(s: Sound) {
   // Один гласный звук на слог. Отсчитываем клаузулу от конца транскрипции.
   let left = Number(bucket(s.vowels).slice(1));
   for (let i = s.phones.length - 1; i >= 0; i--)
     if ("аэоуыиъ".includes(s.phones[i]) && --left === 0) return encodeKey(s.phones.slice(i));
   return new Uint8Array();
-}
-
-export function findPhrases(index: PhraseIndex, parts: Part[]) {
-  const query = combine(parts.map(sound));
-  const codes = encodeKey(query.phones);
-  const end = ending(query);
-  const last = parts[parts.length - 1].word;
-  const hits: { text: string; label: string; score: number }[] = [];
-  for (const entry of index.get(bucket(query.vowels)) ?? []) {
-    if (entry.text.endsWith(" " + last)) continue;
-    const meter = rhythm(query.vowels, entry.vowels);
-    if (meter < 0.68) continue;
-    const similarity = tailSimilarity(codes, encodeKey(entry.phones));
-    const repeat = parts.length > 1 && entry.text.startsWith(parts[0].word + " ") && parts[0].stress >= 0;
-    const score = meter * 0.52 + similarity * 0.30 + tailSimilarity(end, ending(entry)) * 0.18 - (repeat ? 0.09 : 0);
-    if (score >= 0.69 && similarity >= 0.34)
-      hits.push({ text: entry.text, label: entry.label, score });
-  }
-  hits.sort((a, b) => b.score - a.score);
-  return hits;
 }
 
 export type PhraseScore = {
@@ -168,20 +178,82 @@ export type PhraseScore = {
   reason: "ok" | "stress" | "ending" | "meter" | "sound";
 };
 
-/** Та же сверка, что у словарных фраз, но для пары, собранной вручную. */
-export function scorePhrase(query: Part[], candidate: Part[]): PhraseScore {
-  const fail = (reason: PhraseScore["reason"]): PhraseScore =>
-    ({ score: 0, meter: 0, similarity: 0, ok: false, reason });
-  if (query.some(p => p.stress === null) || candidate.some(p => p.stress === null))
-    return fail("stress");
+const fail = (reason: PhraseScore["reason"]): PhraseScore =>
+  ({ score: 0, meter: 0, similarity: 0, ok: false, reason });
+
+// tailSimilarity выравнивает первые гласные и запрещает выпадение слога.
+// Убираем безударный затакт ДО сравнения звуков, сохраняя штраф в ритме.
+function fromSyllable(s: Sound, skip: number) {
+  if (!skip) return s.phones;
+  for (let i = 0; i < s.phones.length; i++)
+    if ("аэоуыиъ".includes(s.phones[i]) && skip-- === 0) return s.phones.slice(i);
+  return "";
+}
+
+export function compare(q: Sound, c: Sound, end: Uint8Array, penalty = 0, loose = false): PhraseScore {
+  const meter = rhythm(q.vowels, c.vowels, loose);
+  if (meter < (loose ? 0.48 : 0.68)) return { ...fail("meter"), meter };
+  const gap = q.vowels.length - c.vowels.length;
+  const a = fromSyllable(q, Math.max(0, gap));
+  const b = fromSyllable(c, Math.max(0, -gap));
+  let similarity = tailSimilarity(encodeKey(a), encodeKey(b));
+  const tail = tailSimilarity(end, ending(c));
+  // При длинной совпадающей клаузуле допускаем разные безударные начала.
+  // На одном последнем слоге так сравнивать нельзя.
+  if (gap && tail >= 0.78 && Number(bucket(q.vowels).slice(1)) >= 3)
+    similarity = Math.max(similarity, tail * 0.8);
+  const score = meter * 0.52 + similarity * 0.30 + tail * 0.18 - penalty;
+  // В запасной выдаче допускаем свободнее ритм, но требуем ясного
+  // сходства звуков. Последнее ударение и клаузула всё ещё совпадают.
+  const ok = loose ? score >= 0.61 && similarity >= 0.42 : score >= 0.69 && similarity >= 0.34;
+  return { score, meter, similarity, ok, reason: ok ? "ok" : "sound" };
+}
+
+// Подготовку запроса выполняем один раз на весь правый столбец.
+export function phraseScorer(query: Part[]) {
   const q = combine(query.map(sound));
-  const c = combine(candidate.map(sound));
-  const qKey = bucket(q.vowels), cKey = bucket(c.vowels);
-  if (!qKey || qKey !== cKey) return fail("ending");
-  const meter = rhythm(q.vowels, c.vowels);
-  const similarity = tailSimilarity(encodeKey(q.phones), encodeKey(c.phones));
-  const score = meter * 0.52 + similarity * 0.30 + tailSimilarity(ending(q), ending(c)) * 0.18;
-  if (meter < 0.68) return { score, meter, similarity, ok: false, reason: "meter" };
-  if (score < 0.69 || similarity < 0.34) return { score, meter, similarity, ok: false, reason: "sound" };
-  return { score, meter, similarity, ok: true, reason: "ok" };
+  const key = bucket(q.vowels), end = ending(q);
+  const missing = query.some(p => p.stress === null);
+  return (candidate: Part[]): PhraseScore => {
+    if (missing || candidate.some(p => p.stress === null)) return fail("stress");
+    const c = combine(candidate.map(sound));
+    if (!key || key !== bucket(c.vowels)) return fail("ending");
+    return compare(q, c, end);
+  };
+}
+
+export function scorePhrase(query: Part[], candidate: Part[]) {
+  return phraseScorer(query)(candidate);
+}
+
+export type PhraseHit = { text: string; label: string; score: number };
+
+export function findPhrases(index: PhraseIndex, parts: Part[], loose = false): PhraseHit[] {
+  if (!parts.length || parts.some(p => p.stress === null)) return [];
+  const query = combine(parts.map(sound));
+  const end = ending(query);
+  const last = parts[parts.length - 1].word;
+  const hits: PhraseHit[] = [];
+  for (const entry of index.get(bucket(query.vowels)) ?? []) {
+    if (entry.text.endsWith(" " + last)) continue;
+    const repeat = parts.length > 1 && parts[0].stress >= 0 && entry.text.startsWith(parts[0].word + " ");
+    const result = compare(query, entry, end, repeat ? 0.09 : 0, loose);
+    if (result.ok) hits.push({ text: entry.text, label: entry.label, score: result.score });
+  }
+  hits.sort((a, b) => b.score - a.score);
+  return hits;
+}
+
+// Сохраняем приоритет совпадений всей фразы. Один вариант встречается
+// только в одной группе. Скрытая лексика относится строго к полному запросу.
+export function alternatives(index: PhraseIndex, parts: Part[], hidden: PhraseHit[], allowed: (text: string) => boolean) {
+  const seen = new Set([parts.map(p => p.word).join(" "), ...hidden.map(h => h.text)]);
+  const visible = (hit: PhraseHit) => {
+    if (seen.has(hit.text) || !allowed(hit.text)) return false;
+    seen.add(hit.text);
+    return true;
+  };
+  const loose = findPhrases(index, parts, true).filter(visible);
+  const tail = parts.length > 2 ? findPhrases(index, parts.slice(-2)).filter(visible) : [];
+  return { tail, loose, hidden };
 }

@@ -30,6 +30,38 @@ module.exports = __toCommonJS(main_exports);
 
 // src/phonetics.js
 var VOWELS = "\u0430\u0435\u0451\u0438\u043E\u0443\u044B\u044D\u044E\u044F";
+var CONS_CLASS = {
+  \u043F: "T",
+  \u0431: "T",
+  \u0442: "T",
+  \u0434: "T",
+  \u043A: "T",
+  \u0433: "T",
+  \u0444: "S",
+  \u0432: "S",
+  \u0441: "S",
+  \u0437: "S",
+  \u0448: "S",
+  \u0436: "S",
+  \u0445: "S",
+  \u0449: "S",
+  \u0446: "C",
+  \u0447: "C",
+  \u043C: "N",
+  \u043D: "N",
+  \u043B: "L",
+  \u0440: "L",
+  \u0439: "J"
+};
+function consonantSkeleton(s) {
+  let out = "";
+  for (const c of s) {
+    const cl = CONS_CLASS[c];
+    if (cl)
+      out += cl;
+  }
+  return out;
+}
 function countSyllables(w) {
   let n = 0;
   for (const c of w)
@@ -521,22 +553,37 @@ function parseQuery(raw, phrase = true) {
   if (!words) return null;
   if (phrase && words.length > 1 && words.every((w) => /^[а-яё]/.test(w)))
     return words.join(" ");
-  return words[words.length - 1].replace(/\u0301/g, "");
+  const last = words[words.length - 1];
+  return phrase ? last : last.replace(/\u0301/g, "");
 }
 function readPart(dict, raw, user) {
   var _a2, _b2, _c;
   const marked = raw.indexOf("\u0301") - 1;
-  const word = dict.normalizeYo(raw.replace(/\u0301/g, ""));
-  const s = marked >= 0 ? marked : user == null ? void 0 : user(word);
+  const plain2 = raw.replace(/\u0301/g, "");
+  const saved = user == null ? void 0 : user(plain2);
+  const word = marked >= 0 || saved != null ? plain2 : dict.normalizeYo(plain2);
+  const s = marked >= 0 ? marked : saved != null ? saved : user == null ? void 0 : user(word);
   if (s != null && VOWELS.includes(word[s])) return { word, stress: s };
   if (UNSTRESSED.has(word) || !countSyllables(word)) return { word, stress: -1 };
   const stress = word.includes("\u0451") ? word.indexOf("\u0451") : countSyllables(word) === 1 ? word.search(/[аеёиоуыэюя]/) : (_c = (_b2 = (_a2 = dict.lookup(word)) == null ? void 0 : _a2[0]) == null ? void 0 : _b2.s) != null ? _c : null;
   return { word, stress };
 }
 function readPhrase(dict, query, user) {
-  return query.split(" ").map((w) => readPart(dict, w, user));
+  var _a2, _b2;
+  const raw = query.split(" ");
+  const parts = raw.map((w) => readPart(dict, w, user));
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (raw[i].includes("\u0301") || (user == null ? void 0 : user(p.word)) != null) continue;
+    if (p.word === "\u0441\u043E\u0440\u043E\u043A" && /^(?:минут|секунд|часов|дней|ночей|лет|раз|рублей|шагов|метров|тысяч|человек|градусов|километров|недель|месяцев)$/.test((_a2 = parts[i + 1]) == null ? void 0 : _a2.word))
+      p.stress = 1;
+    if (p.word === "\u0433\u043B\u0430\u0437\u0430" && /^(?:в|мои|твои|свои|наши|ваши|открой|закрой|.*(?:ые|ие))$/.test((_b2 = parts[i - 1]) == null ? void 0 : _b2.word))
+      p.stress = 4;
+  }
+  return parts;
 }
 function sound({ word, stress }) {
+  var _a2, _b2;
   const { toks, st } = transcribe(word, stress);
   let vowels = "", phones = "";
   for (let i = 0; i < toks.length; i++) {
@@ -545,15 +592,21 @@ function sound({ word, stress }) {
       phones += t2.b + (t2.s ? "'" : "");
       continue;
     }
-    const strong = i === st && stress >= 0;
+    const strong2 = i === st && stress >= 0;
     let v = t2.b;
-    if (stress < 0 && (v === "\u043E" || v === "\u044D")) v = v === "\u043E" ? "\u0430" : "\u0438";
+    if (stress < 0 && (v === "\u043E" || v === "\u044D")) v = v === "\u043E" && !((_a2 = toks[i - 1]) == null ? void 0 : _a2.s) ? "\u0430" : "\u0438";
+    if (stress < 0 && word.endsWith("\u0451") && i === toks.length - 1 && ((_b2 = toks[i - 1]) == null ? void 0 : _b2.b) === "\u0439") v = "\u0438";
     phones += v;
     if (v === "\u044B") v = "\u0438";
     if (v === "\u044A") v = "\u0430";
-    vowels += strong ? v.toUpperCase() : v;
+    vowels += strong2 ? v.toUpperCase() : v;
   }
   return { vowels, phones };
+}
+function nextTurn() {
+  var _a2, _b2;
+  const scheduler = globalThis.scheduler;
+  return (_b2 = (_a2 = scheduler == null ? void 0 : scheduler.yield) == null ? void 0 : _a2.call(scheduler)) != null ? _b2 : new Promise((resolve) => setTimeout(resolve, 0));
 }
 function combine(parts) {
   const phones = parts.map((p) => p.phones).join("").replace(/^[^аэоуыиъ]+/, "");
@@ -573,7 +626,7 @@ async function indexPhrases(dict) {
     const { text, offsets } = source;
     for (let i = 0; i < offsets.length; i++) {
       if (i % 128 === 0 && performance.now() - start > 10) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await nextTurn();
         start = performance.now();
       }
       const line = text.slice(offsets[i], offsets[i + 1]).trim();
@@ -590,6 +643,11 @@ async function indexPhrases(dict) {
           }
           return data;
         });
+        if (parts.some((p) => p.part.word === "\u0441\u043E\u0440\u043E\u043A" || p.part.word === "\u0433\u043B\u0430\u0437\u0430")) {
+          readPhrase(dict, phrase).forEach((part, j) => {
+            if (part.stress !== parts[j].part.stress) parts[j] = { part, ...sound(part) };
+          });
+        }
         if (parts.some((p) => p.part.stress === null || !p.vowels && !UNSTRESSED.has(p.part.word))) continue;
         const pattern = combine(parts);
         const key = bucket(pattern.vowels);
@@ -605,11 +663,12 @@ async function indexPhrases(dict) {
   }
   return index;
 }
-function rhythm(a, b) {
+function rhythm(a, b, loose) {
   const n = Math.min(a.length, b.length);
   const gap = Math.abs(a.length - b.length);
-  if (gap > 1 || gap && /[АЭОУИ]/.test((a.length > b.length ? a : b)[0])) return 0;
-  let cost = gap * 0.65;
+  const pickup = (a.length > b.length ? a : b).slice(0, gap);
+  if (gap > (loose ? 2 : 1) || /[АЭОУИ]/.test(pickup)) return 0;
+  let cost = gap * (n < 3 ? 0.65 : 0.15);
   for (let i = 1; i <= n; i++) {
     const x = a[a.length - i], y = b[b.length - i];
     if (x === y) continue;
@@ -626,40 +685,67 @@ function ending(s) {
     if ("\u0430\u044D\u043E\u0443\u044B\u0438\u044A".includes(s.phones[i]) && --left === 0) return encodeKey(s.phones.slice(i));
   return new Uint8Array();
 }
-function findPhrases(index, parts) {
+var fail = (reason) => ({ score: 0, meter: 0, similarity: 0, ok: false, reason });
+function fromSyllable(s, skip) {
+  if (!skip) return s.phones;
+  for (let i = 0; i < s.phones.length; i++)
+    if ("\u0430\u044D\u043E\u0443\u044B\u0438\u044A".includes(s.phones[i]) && skip-- === 0) return s.phones.slice(i);
+  return "";
+}
+function compare(q, c, end, penalty = 0, loose = false) {
+  const meter = rhythm(q.vowels, c.vowels, loose);
+  if (meter < (loose ? 0.48 : 0.68)) return { ...fail("meter"), meter };
+  const gap = q.vowels.length - c.vowels.length;
+  const a = fromSyllable(q, Math.max(0, gap));
+  const b = fromSyllable(c, Math.max(0, -gap));
+  let similarity = tailSimilarity(encodeKey(a), encodeKey(b));
+  const tail = tailSimilarity(end, ending(c));
+  if (gap && tail >= 0.78 && Number(bucket(q.vowels).slice(1)) >= 3)
+    similarity = Math.max(similarity, tail * 0.8);
+  const score = meter * 0.52 + similarity * 0.3 + tail * 0.18 - penalty;
+  const ok = loose ? score >= 0.61 && similarity >= 0.42 : score >= 0.69 && similarity >= 0.34;
+  return { score, meter, similarity, ok, reason: ok ? "ok" : "sound" };
+}
+function phraseScorer(query) {
+  const q = combine(query.map(sound));
+  const key = bucket(q.vowels), end = ending(q);
+  const missing = query.some((p) => p.stress === null);
+  return (candidate) => {
+    if (missing || candidate.some((p) => p.stress === null)) return fail("stress");
+    const c = combine(candidate.map(sound));
+    if (!key || key !== bucket(c.vowels)) return fail("ending");
+    return compare(q, c, end);
+  };
+}
+function scorePhrase(query, candidate) {
+  return phraseScorer(query)(candidate);
+}
+function findPhrases(index, parts, loose = false) {
   var _a2;
+  if (!parts.length || parts.some((p) => p.stress === null)) return [];
   const query = combine(parts.map(sound));
-  const codes = encodeKey(query.phones);
   const end = ending(query);
   const last = parts[parts.length - 1].word;
   const hits = [];
   for (const entry of (_a2 = index.get(bucket(query.vowels))) != null ? _a2 : []) {
     if (entry.text.endsWith(" " + last)) continue;
-    const meter = rhythm(query.vowels, entry.vowels);
-    if (meter < 0.68) continue;
-    const similarity = tailSimilarity(codes, encodeKey(entry.phones));
-    const repeat = parts.length > 1 && entry.text.startsWith(parts[0].word + " ") && parts[0].stress >= 0;
-    const score = meter * 0.52 + similarity * 0.3 + tailSimilarity(end, ending(entry)) * 0.18 - (repeat ? 0.09 : 0);
-    if (score >= 0.69 && similarity >= 0.34)
-      hits.push({ text: entry.text, label: entry.label, score });
+    const repeat = parts.length > 1 && parts[0].stress >= 0 && entry.text.startsWith(parts[0].word + " ");
+    const result = compare(query, entry, end, repeat ? 0.09 : 0, loose);
+    if (result.ok) hits.push({ text: entry.text, label: entry.label, score: result.score });
   }
   hits.sort((a, b) => b.score - a.score);
   return hits;
 }
-function scorePhrase(query, candidate) {
-  const fail = (reason) => ({ score: 0, meter: 0, similarity: 0, ok: false, reason });
-  if (query.some((p) => p.stress === null) || candidate.some((p) => p.stress === null))
-    return fail("stress");
-  const q = combine(query.map(sound));
-  const c = combine(candidate.map(sound));
-  const qKey = bucket(q.vowels), cKey = bucket(c.vowels);
-  if (!qKey || qKey !== cKey) return fail("ending");
-  const meter = rhythm(q.vowels, c.vowels);
-  const similarity = tailSimilarity(encodeKey(q.phones), encodeKey(c.phones));
-  const score = meter * 0.52 + similarity * 0.3 + tailSimilarity(ending(q), ending(c)) * 0.18;
-  if (meter < 0.68) return { score, meter, similarity, ok: false, reason: "meter" };
-  if (score < 0.69 || similarity < 0.34) return { score, meter, similarity, ok: false, reason: "sound" };
-  return { score, meter, similarity, ok: true, reason: "ok" };
+function alternatives(index, parts, hidden, allowed) {
+  const seen = /* @__PURE__ */ new Set([parts.map((p) => p.word).join(" "), ...hidden.map((h) => h.text)]);
+  const visible = (hit) => {
+    if (seen.has(hit.text) || !allowed(hit.text)) return false;
+    seen.add(hit.text);
+    return true;
+  };
+  const loose = findPhrases(index, parts, true).filter(visible);
+  const tail = parts.length > 2 ? findPhrases(index, parts.slice(-2)).filter(visible) : [];
+  return { tail, loose, hidden };
 }
 
 // src/main.ts
@@ -5383,19 +5469,19 @@ function buildIndex(text) {
   }
   return { text, offsets };
 }
-function findLine(idx, prefix) {
+function findLine(idx, prefix2) {
   const { text, offsets } = idx;
   let lo = 0;
   let hi = offsets.length - 1;
   while (lo <= hi) {
     const mid = lo + hi >> 1;
     const start = offsets[mid];
-    if (text.startsWith(prefix, start)) {
+    if (text.startsWith(prefix2, start)) {
       const nl = text.indexOf("\n", start);
       return text.slice(start, nl < 0 ? text.length : nl);
     }
-    const probe = text.slice(start, Math.min(start + prefix.length, text.length));
-    if (probe < prefix)
+    const probe = text.slice(start, Math.min(start + prefix2.length, text.length));
+    if (probe < prefix2)
       lo = mid + 1;
     else
       hi = mid - 1;
@@ -5562,14 +5648,14 @@ var RhymeDict = class {
     return text;
   }
   /** Строка блочного шарда: находим нужный блок по индексу и ищем строку уже в нём. */
-  async blockLine(name, prefix) {
+  async blockLine(name, prefix2) {
     const bi = this.blocks.get(name);
     if (!bi)
       return null;
     let lo = 0, hi = bi.keys.length - 1, found = -1;
     while (lo <= hi) {
       const mid = lo + hi >> 1;
-      if (bi.keys[mid] <= prefix) {
+      if (bi.keys[mid] <= prefix2) {
         found = mid;
         lo = mid + 1;
       } else {
@@ -5579,11 +5665,11 @@ var RhymeDict = class {
     if (found < 0)
       return null;
     const text = await this.blockText(name, found);
-    return text === null ? null : findLine(buildIndex(text), prefix);
+    return text === null ? null : findLine(buildIndex(text), prefix2);
   }
   /** Строка шарда: из памяти, если он загружен целиком, иначе с диска по блокам. */
-  async shardLine(name, idx, prefix) {
-    return idx ? findLine(idx, prefix) : this.blockLine(name, prefix);
+  async shardLine(name, idx, prefix2) {
+    return idx ? findLine(idx, prefix2) : this.blockLine(name, prefix2);
   }
   /** Загрузка второй волны; повторные вызовы ждут один и тот же промис. */
   loadHeavy() {
@@ -5778,7 +5864,7 @@ var RhymeDict = class {
     this.phrasesIdx = null;
     this.idioms = null;
     this.words = buildIndex(wordsRaw);
-    this.rhymes = buildIndex(rhymesRaw);
+    this.yoMap.clear();
     this.rhymeCodes = null;
     this.rhymeClass = null;
     this.rhymeKeyEnd = null;
@@ -5809,6 +5895,7 @@ var RhymeDict = class {
       else if (await this.fileSize(this.dictPath(file)) !== null)
         this.badShards.add(spec.name);
     }
+    this.rhymes = buildIndex(this.repairYoKeys(rhymesRaw));
     await this.relocateLocalDicts("");
     this.localBad.clear();
     for (const d of this.manifest) {
@@ -6129,9 +6216,10 @@ var RhymeDict = class {
   }
   /** Леммы словоформы по словарю Зализняка («разуму» -> [разум]). */
   lemmasOf(word) {
+    var _a2;
     if (!this.lemmas)
       return [];
-    const line = findLine(this.lemmas, word + "	");
+    const line = (_a2 = findLine(this.lemmas, word + "	")) != null ? _a2 : word.includes("\u0451") && findLine(this.lemmas, word.replace(/ё/g, "\u0435") + "	");
     return line ? line.slice(word.length + 1).split(",") : [];
   }
   /**
@@ -6828,10 +6916,53 @@ var RhymeDict = class {
     }
     return null;
   }
-  /** Ёфикация ввода: е-написание -> однозначная ё-версия (береза->берёза); мед/небо/лет не трогает. */
+  // В старой базе у глаголов часто нет ё даже в ударных личных окончаниях.
+  // Учитываем часть речи и место ударения, не затрагиваем «чел», «хотел», «съешь».
+  spokenYo(word, stress, pos) {
+    if (word[stress] !== "\u0435") return word;
+    const mapped = this.yoMap.get(word);
+    if ((mapped == null ? void 0 : mapped[stress]) === "\u0451") return mapped;
+    if (pos === "n" && /^(?:пчел|актер(?:а|у|ом|е|ы|ов|ам|ами|ах)?)$/.test(word) || pos === "a" && word === "\u0442\u044F\u0436\u0435\u043B") return word.slice(0, stress) + "\u0451" + word.slice(stress + 1);
+    if (pos !== "v") return word;
+    const tail = word.slice(stress);
+    if (/^е(?:шь(?:ся)?|т(?:ся)?|м(?:ся)?|те(?:сь)?)$/.test(tail)) {
+      if (/^е(?:м|шь)/.test(tail) && (stress === 0 || this.lemmasOf(word).some((l) => l.endsWith("\u0435\u0441\u0442\u044C"))))
+        return word;
+    } else if (stress !== word.length - 2 || !/(?:шел|чел|жег|нес|вел)$/.test(word)) {
+      return word;
+    }
+    return word.slice(0, stress) + "\u0451" + word.slice(stress + 1);
+  }
+  // Переносим только затронутые записи. Индекс рифм группируется по звучанию,
+  // порядок строк ему не важен. Сами .gz на диске остаются прежними.
+  repairYoKeys(raw) {
+    const moved = /* @__PURE__ */ new Map();
+    const base = raw.replace(/^э[^\t\n]*\t[^\n]*/gm, (line) => {
+      const start = line.indexOf("	") + 1;
+      const keep = line.slice(start).split("|").filter((item) => {
+        const [word, s, , pos] = item.split(",");
+        const stress = parseInt(s, 36);
+        const spoken = this.spokenYo(word, stress, pos);
+        if (spoken === word) return true;
+        const { key } = rhymeKey(spoken, stress);
+        if (!moved.has(key)) moved.set(key, []);
+        moved.get(key).push(spoken + item.slice(word.length));
+        return false;
+      });
+      return keep.length ? line.slice(0, start) + keep.join("|") : "";
+    });
+    if (!moved.size) return raw;
+    const rows = Array.from(moved, ([key, entries]) => key + "	" + entries.join("|"));
+    return base.replace(/\n{2,}/g, "\n").trim() + "\n" + rows.join("\n");
+  }
   normalizeYo(word) {
-    let _a2;
-    return (_a2 = this.yoMap.get(word)) != null ? _a2 : word;
+    const mapped = this.yoMap.get(word);
+    if (mapped) return mapped;
+    if (!word.includes("\u0435") || word.includes("\u0451")) return word;
+    const variants = this.lookup(word);
+    if ((variants == null ? void 0 : variants.length) !== 1) return word;
+    const { s, p } = variants[0];
+    return this.spokenYo(word, s, p);
   }
   /**
    * Аллитерации: слова с тем же начальным согласным кластером (стр → страна, строка,
@@ -6842,16 +6973,16 @@ var RhymeDict = class {
     let _a2;
     if (!this.words)
       return [];
-    const prefix = alliterationPrefix(word);
-    if (prefix.length < 2)
+    const prefix2 = alliterationPrefix(word);
+    if (prefix2.length < 2)
       return [];
     const { text, offsets } = this.words;
     let lo = 0, hi = offsets.length - 1, start = offsets.length;
     while (lo <= hi) {
       const mid = lo + hi >> 1;
       const s = offsets[mid];
-      const probe = text.slice(s, Math.min(s + prefix.length, text.length));
-      if (probe < prefix)
+      const probe = text.slice(s, Math.min(s + prefix2.length, text.length));
+      if (probe < prefix2)
         lo = mid + 1;
       else {
         start = mid;
@@ -6862,7 +6993,7 @@ var RhymeDict = class {
     const out = [];
     for (let i = start; i < offsets.length; i++) {
       const s = offsets[i];
-      if (!text.startsWith(prefix, s))
+      if (!text.startsWith(prefix2, s))
         break;
       const tab = text.indexOf("	", s);
       const w = text.slice(s, tab);
@@ -6894,9 +7025,15 @@ var RhymeDict = class {
   }
   /** Варианты ударения слова или null, если слова нет. */
   lookup(word) {
+    var _a2;
     if (!this.words)
       return null;
     const line = findLine(this.words, word + "	");
+    if (!line && word.includes("\u0451")) {
+      const plain2 = word.replace(/ё/g, "\u0435");
+      const matches = (_a2 = this.lookup(plain2)) == null ? void 0 : _a2.filter((v) => this.spokenYo(plain2, v.s, v.p) === word);
+      return (matches == null ? void 0 : matches.length) ? matches : null;
+    }
     if (!line)
       return null;
     return line.slice(word.length + 1).split(";").map((v) => {
@@ -7006,11 +7143,19 @@ var en = {
   rhymesCount: " rhymes",
   tabMulti: "Multi",
   multiLoading: "Indexing expressions\u2026",
-  multiEmpty: "No matching expressions. Try a shorter phrase or adjust the stress.",
+  multiEmpty: "No matching dictionary expressions. Try a shorter phrase or adjust the stress.",
   multiStress: "Click a vowel to set or remove stress for this search.",
   multiMissing: "Select the stressed vowel in ",
   multiShort: "Select at least two syllables to search for expressions.",
+  multiPairs: "Two words",
+  multiSingles: "One word",
+  multiGenerating: "Finding rhymes\u2026",
+  multiNoGenerated: "No generated matches at this vocabulary level.",
+  multiGenerateFailed: "Could not generate rhymes.",
   multiCount: "Dictionary phrases",
+  multiTail: "Last two words",
+  multiLoose: "Looser rhythm",
+  multiHidden: "Outside your vocabulary level",
   multiNone: "Phrase and idiom dictionaries are missing.",
   multiBuild: "Rhyme constructor",
   multiPairEmpty: "Pick a word in each column to assemble a pair.",
@@ -7020,6 +7165,7 @@ var en = {
   multiSyl234: " syllables",
   multiSyl5: " syllables",
   multiPickHint: "Click \u2014 pick for the pair \xB7 double-click \u2014 find rhymes for it",
+  multiBest: "Best matches for the phrase",
   multiScoreOk: "Rhymes with the query",
   multiScoreMeter: "The rhythm does not match the query",
   multiScoreSound: "The rhythm is close, the sound is weak",
@@ -7300,11 +7446,19 @@ var ru = {
   rhymesCount: " \u0440\u0438\u0444\u043C",
   tabMulti: "\u041C\u0443\u043B\u044C\u0442\u0438",
   multiLoading: "\u0421\u043E\u0431\u0438\u0440\u0430\u044E \u0441\u043B\u043E\u0432\u043E\u0441\u043E\u0447\u0435\u0442\u0430\u043D\u0438\u044F\u2026",
-  multiEmpty: "\u041F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0444\u0440\u0430\u0437 \u043D\u0435\u0442. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0432\u044B\u0434\u0435\u043B\u0438\u0442\u044C \u043C\u0435\u043D\u044C\u0448\u0435 \u0441\u043B\u043E\u0432 \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u044F.",
+  multiEmpty: "\u041F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0444\u0440\u0430\u0437 \u0432 \u0441\u043B\u043E\u0432\u0430\u0440\u0435 \u043D\u0435\u0442. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0432\u044B\u0434\u0435\u043B\u0438\u0442\u044C \u043C\u0435\u043D\u044C\u0448\u0435 \u0441\u043B\u043E\u0432 \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u044F.",
   multiStress: "\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u0433\u043B\u0430\u0441\u043D\u0443\u044E, \u0447\u0442\u043E\u0431\u044B \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u0438\u043B\u0438 \u0441\u043D\u044F\u0442\u044C \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u0435 \u0432 \u044D\u0442\u043E\u043C \u0437\u0430\u043F\u0440\u043E\u0441\u0435.",
   multiMissing: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u0435 \u0432 \u0441\u043B\u043E\u0432\u0435 ",
   multiShort: "\u0414\u043B\u044F \u043F\u043E\u0438\u0441\u043A\u0430 \u043F\u043E \u0444\u0440\u0430\u0437\u0430\u043C \u0432\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u0445\u043E\u0442\u044F \u0431\u044B \u0434\u0432\u0430 \u0441\u043B\u043E\u0433\u0430.",
+  multiPairs: "\u0414\u0432\u0430 \u0441\u043B\u043E\u0432\u0430",
+  multiSingles: "\u041E\u0434\u043D\u043E \u0441\u043B\u043E\u0432\u043E",
+  multiGenerating: "\u041F\u043E\u0434\u0431\u0438\u0440\u0430\u044E \u0440\u0438\u0444\u043C\u044B\u2026",
+  multiNoGenerated: "\u041D\u0430 \u044D\u0442\u043E\u043C \u0443\u0440\u043E\u0432\u043D\u0435 \u043B\u0435\u043A\u0441\u0438\u043A\u0438 \u043D\u043E\u0432\u044B\u0445 \u0440\u0438\u0444\u043C \u043D\u0435\u0442.",
+  multiGenerateFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043E\u0431\u0440\u0430\u0442\u044C \u0440\u0438\u0444\u043C\u044B.",
   multiCount: "\u0424\u0440\u0430\u0437\u044B \u0438\u0437 \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
+  multiTail: "\u041A \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u043C \u0434\u0432\u0443\u043C \u0441\u043B\u043E\u0432\u0430\u043C",
+  multiLoose: "\u0421\u0432\u043E\u0431\u043E\u0434\u043D\u0435\u0435 \u043F\u043E \u0440\u0438\u0442\u043C\u0443",
+  multiHidden: "\u0417\u0430 \u043F\u0440\u0435\u0434\u0435\u043B\u0430\u043C\u0438 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0439 \u043B\u0435\u043A\u0441\u0438\u043A\u0438",
   multiNone: "\u041D\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u044B \u0441\u043B\u043E\u0432\u0430\u0440\u0438 \u0444\u0440\u0430\u0437 \u0438 \u0438\u0434\u0438\u043E\u043C.",
   multiBuild: "\u041A\u043E\u043D\u0441\u0442\u0440\u0443\u043A\u0442\u043E\u0440 \u0440\u0438\u0444\u043C",
   multiPairEmpty: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0441\u043B\u043E\u0432\u043E \u0432 \u043A\u0430\u0436\u0434\u043E\u043C \u0441\u0442\u043E\u043B\u0431\u0446\u0435 \u2014 \u043F\u0430\u0440\u0430 \u0441\u043E\u0431\u0435\u0440\u0451\u0442\u0441\u044F \u0437\u0434\u0435\u0441\u044C.",
@@ -7314,6 +7468,7 @@ var ru = {
   multiSyl234: " \u0441\u043B\u043E\u0433\u0430",
   multiSyl5: " \u0441\u043B\u043E\u0433\u043E\u0432",
   multiPickHint: "\u041A\u043B\u0438\u043A \u2014 \u0432\u044B\u0431\u0440\u0430\u0442\u044C \u0432 \u043F\u0430\u0440\u0443 \xB7 \u0434\u0432\u043E\u0439\u043D\u043E\u0439 \u043A\u043B\u0438\u043A \u2014 \u0438\u0441\u043A\u0430\u0442\u044C \u0440\u0438\u0444\u043C\u044B \u043A \u0441\u043B\u043E\u0432\u0443",
+  multiBest: "\u041B\u0443\u0447\u0448\u0438\u0435 \u043F\u043E \u0432\u0441\u0435\u0439 \u0444\u0440\u0430\u0437\u0435",
   multiScoreOk: "\u0420\u0438\u0444\u043C\u0443\u0435\u0442\u0441\u044F \u0441 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u043C",
   multiScoreMeter: "\u0420\u0438\u0442\u043C \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0435\u0442 \u0441 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u043C",
   multiScoreSound: "\u0420\u0438\u0442\u043C \u0431\u043B\u0438\u0437\u043A\u0438\u0439, \u0437\u0432\u0443\u0447\u0430\u043D\u0438\u0435 \u0441\u043B\u0430\u0431\u043E\u0435",
@@ -7510,6 +7665,255 @@ function t(key) {
   return (lang && lang.startsWith("ru") ? ru : en)[key];
 }
 
+// src/generate.ts
+var lexCat = (f) => f >= 6 ? 0 : f >= 5 ? 1 : f >= 4 ? 2 : f >= 3 ? 3 : f >= 1 ? 4 : 5;
+var indices = /* @__PURE__ */ new WeakMap();
+var MAX_PAIRS = 40;
+var MAX_SINGLES = 80;
+var plain = (w) => w.replace(/ё/g, "\u0435");
+var strong = { \u0430: "\u0410", \u044F: "\u0410", \u0435: "\u042D", \u044D: "\u042D", \u0438: "\u0418", \u044B: "\u0418", \u043E: "\u041E", \u0451: "\u041E", \u0443: "\u0423", \u044E: "\u0423" };
+var prefix = new Set("\u044F \u0442\u044B \u043C\u044B \u0432\u044B \u043E\u043D \u043E\u043D\u0430 \u043E\u043D\u0438 \u043C\u043D\u0435 \u043D\u0430\u043C \u0438\u043C \u0442\u0435\u0431\u0435 \u0432\u0430\u043C \u043A\u0430\u043A \u0441\u043B\u043E\u0432\u043D\u043E \u0431\u0443\u0434\u0442\u043E \u043D\u0435 \u0432\u0434\u0440\u0443\u0433 \u043E\u043F\u044F\u0442\u044C \u0432\u043D\u043E\u0432\u044C \u043F\u043E\u0447\u0442\u0438 \u0435\u0434\u0432\u0430 \u043D\u0430\u0434\u043E \u043F\u043E\u0440\u0430 \u043D\u0443\u0436\u043D\u043E \u043C\u043E\u0436\u043D\u043E \u0445\u043E\u0447\u0443 \u0445\u043E\u0442\u0435\u043B \u043C\u043E\u0433\u0443 \u0431\u0443\u0434\u0443 \u0434\u0430\u0439 \u0433\u0434\u0435 \u0437\u0430\u0447\u0435\u043C \u0447\u0442\u043E\u0431\u044B \u0431\u0435\u0437 \u0438\u0437 \u043E\u0442 \u0434\u043E \u0434\u043B\u044F \u0443 \u0437\u0430 \u043D\u0430 \u043F\u043E \u043F\u0440\u043E \u043F\u043E\u0434 \u043F\u0435\u0440\u0435\u0434 \u043D\u0435\u0442 \u043F\u043E\u0441\u043B\u0435 \u0432\u043C\u0435\u0441\u0442\u043E \u043A\u0440\u043E\u043C\u0435 \u043C\u0438\u043C\u043E \u0440\u0430\u0434\u0438 \u043F\u044F\u0442\u044C \u0448\u0435\u0441\u0442\u044C \u0441\u0435\u043C\u044C \u0432\u043E\u0441\u0435\u043C\u044C \u0434\u0435\u0432\u044F\u0442\u044C \u0434\u0435\u0441\u044F\u0442\u044C \u0441\u0442\u043E \u0434\u0432\u0435\u0441\u0442\u0438 \u0442\u0440\u0438\u0441\u0442\u0430 \u0442\u044B\u0441\u044F\u0447\u0430".split(" "));
+async function buildRows({ text, offsets }) {
+  const bySize = /* @__PURE__ */ new Map();
+  let start = performance.now();
+  for (let i = 0; i < offsets.length; i++) {
+    if (i % 4096 === 0 && performance.now() - start >= 9) {
+      await nextTurn();
+      start = performance.now();
+    }
+    const from = offsets[i], tab = text.indexOf("	", from);
+    if (tab <= from || tab >= offsets[i + 1]) continue;
+    const pos = text[tab + 5], f = text.charCodeAt(tab + 3) - 48;
+    if (f < 0 || f > 8 || !"navdx".includes(pos)) continue;
+    if (pos === "x" && !prefix.has(text.slice(from, tab))) continue;
+    let n = 0;
+    for (let j = from; j < tab; j++) if (VOWELS.includes(text[j])) n++;
+    if (!n) continue;
+    if (!bySize.has(n)) bySize.set(n, Array.from({ length: 6 }, () => []));
+    bySize.get(n)[lexCat(f)].push(i);
+  }
+  const result = /* @__PURE__ */ new Map();
+  for (const [size, tiers] of bySize) result.set(size, tiers.map((t2) => Uint32Array.from(t2)));
+  return result;
+}
+var byRank = (a, b) => b.rank - a.rank;
+function rough(word, stress, target, f) {
+  let cost = 0, j = 0;
+  for (let i = 0; i < word.length; i++) {
+    const v = strong[word[i]];
+    if (!v) continue;
+    const wanted = target.vowels[j++];
+    if (i === stress) {
+      if (target.right && j - 1 !== target.anchor) return -1;
+      if (v === wanted) continue;
+      if (wanted === wanted.toUpperCase()) return -1;
+      cost += wanted.toUpperCase() === v ? 0.18 : 1.4;
+    } else {
+      const reduced = "\u0438\u044B\u044D\u0435\u044F".includes(word[i]) ? "\u0438" : v === "\u0423" ? "\u0443" : "\u0430";
+      if (wanted !== reduced) cost += wanted.toLowerCase() === reduced ? 0.4 : 0.9;
+    }
+  }
+  const c = consonantSkeleton(word.slice(word.search(/[аеиоуыэюяё]/)));
+  let same = 0;
+  for (let i = 1; i <= Math.min(c.length, target.cons.length); i++)
+    if (c[c.length - i] === target.cons[target.cons.length - i]) same++;
+  return 2 - cost / j + (same - 0.28 * Math.abs(c.length - target.cons.length)) / (target.cons.length + 1) + f * 0.048;
+}
+async function shortlist(dict, rows, target, level, excluded, end, current) {
+  var _a2, _b2, _c, _d;
+  const tiers = rows.get(target.vowels.length);
+  if (!tiers) return [];
+  const { text, offsets } = dict.words;
+  const groups = /* @__PURE__ */ new Map();
+  const longTail = target.right && target.vowels.length - target.anchor >= 3;
+  const limit = longTail ? 520 : target.right ? 210 : 130;
+  const vowel = bucket(target.vowels)[0];
+  let start = performance.now();
+  for (const tier of tiers.slice(0, level)) {
+    for (let j = 0; j < tier.length; j++) {
+      if (j % 1024 === 0 && performance.now() - start > 9) {
+        await nextTurn();
+        if (!current()) return [];
+        start = performance.now();
+      }
+      const off = offsets[tier[j]], tab = text.indexOf("	", off);
+      const p = text[tab + 5];
+      if (target.right && p === "x") continue;
+      const s = parseInt(text[tab + 1], 36), f = +text[tab + 3];
+      const letter = text[off + s];
+      if (target.right && strong[letter] !== vowel && !(letter === "\u0435" && vowel === "\u041E")) continue;
+      const word = dict.spokenYo(text.slice(off, tab), s, p);
+      if (word.length < 2 && word !== "\u044F" && word !== "\u0443" || excluded.has(plain(word))) continue;
+      if (!/^[а-яё]+$/.test(word) || !VOWELS.includes(word[s])) continue;
+      const fixed = prefix.has(word);
+      if (target.right && (UNSTRESSED.has(word) || strong[word[s]] !== vowel)) continue;
+      const stress = UNSTRESSED.has(word) ? -1 : s;
+      const rank2 = rough(word, stress, target, f);
+      if (rank2 < 0) continue;
+      const key = !target.right && fixed ? "prefix" : p;
+      if (!groups.has(key)) groups.set(key, []);
+      const group = groups.get(key);
+      group.push({ word, stress, p, f, rank: rank2 });
+      if (group.length >= limit * 3) group.sort(byRank).length = limit;
+    }
+  }
+  const result = [], seen = /* @__PURE__ */ new Set();
+  const codes = encodeKey(target.phones);
+  for (const [key, group] of groups) {
+    const ranked = [];
+    for (const e of group.sort(byRank).slice(0, limit)) {
+      if (seen.has(e.word)) continue;
+      seen.add(e.word);
+      const spoken = sound(e);
+      if (target.right && bucket(spoken.vowels) !== bucket(target.vowels)) continue;
+      const phones = spoken.phones.replace(/^[^аэоуыиъ]+/, "");
+      const tail = target.right ? tailSimilarity(end, ending(spoken)) : 0;
+      const similarity = tailSimilarity(codes, encodeKey(phones));
+      const rank2 = similarity + tail * (longTail ? 2.2 : 0.72) + e.rank * 0.16;
+      ranked.push({ ...e, spoken, tail, rank: rank2 });
+    }
+    const cap = key === "prefix" ? limit : target.right ? 75 : 38;
+    for (const e of ranked.sort(byRank).slice(0, cap)) {
+      const lemma = (_a2 = dict.lemmasOf(e.word)[0]) != null ? _a2 : e.word;
+      if (excluded.has(plain(lemma))) continue;
+      if (e.p === "v" && dict.valueAt(dict.grammar, e.word).startsWith("n")) continue;
+      const gender = e.p === "n" ? ((_b2 = dict.grammarOf({ word: e.word, s: e.stress, p: e.p })[0]) != null ? _b2 : 0) & 15 : 0;
+      const related = /* @__PURE__ */ new Set();
+      if (!target.right && key !== "prefix")
+        for (const group2 of (_d = (_c = dict.associationsFor(e.word)) == null ? void 0 : _c.groups) != null ? _d : []) for (const w of group2) related.add(w);
+      const quality = (dict.valueAt(dict.assoc, lemma) ? 3 : 0) + (dict.valueAt(dict.sentiment, lemma) ? 2 : 0) + (dict.valueAt(dict.phrasesIdx, lemma) ? 2 : 0) + (dict.valueAt(dict.syns, lemma) ? 1 : 0) + (dict.valueAt(dict.translationsRuEn, lemma) ? 1 : 0);
+      result.push({ ...e, lemma, gender, related, quality });
+    }
+    if (performance.now() - start > 9) {
+      await nextTurn();
+      if (!current()) return [];
+      start = performance.now();
+    }
+  }
+  return result;
+}
+function agreement(a, b) {
+  const x = a.word, y = b.word;
+  if (a.lemma === b.lemma) return 0;
+  if (b.p === "v") {
+    const inf = /(?:ть|ти|чь)(?:ся|сь)?$/.test(y);
+    if (x === "\u043D\u0435") return 1;
+    if (inf && /^(?:мне|нам|им|тебе|вам|где|как|зачем|пора|надо|нужно|можно|хочу|могу|хотел|буду|дай|чтобы)$/.test(x)) return 1;
+    if (inf) return 0;
+    if (a.p === "d" && !/^по.*(?:ее|же|ше)$/.test(x) && !/^(?:очень|слишком|надо|нужно|можно|пора|как|уже|мимо)$/.test(x)) return 1.2;
+    const verb = y.replace(/с[яь]$/, "");
+    if (/^(?:я|ты|он|она|мы|вы|они)$/.test(x)) {
+      if (/л[аи]?$/.test(verb)) {
+        if (x === "\u043E\u043D") return verb.endsWith("\u043B") ? 1 : 0;
+        if (x === "\u043E\u043D\u0430") return verb.endsWith("\u043B\u0430") ? 1 : 0;
+        return /^(?:я|ты)$/.test(x) !== verb.endsWith("\u043B\u0438") ? 1 : 0;
+      }
+      const suffix = { \u044F: /[ую]$/, \u0442\u044B: /шь$/, \u043E\u043D: /[еёи]т$/, \u043E\u043D\u0430: /[еёи]т$/, \u043C\u044B: /[еёи]м$/, \u0432\u044B: /[еёи]те$/, \u043E\u043D\u0438: /[уюая]т$/ };
+      return suffix[x].test(verb) ? 1 : 0;
+    }
+    return 0;
+  }
+  if (b.p !== "n" || y.length < 2 || /^(?:сша|ссср|рф|сми|оон|вуз|мвд)$/.test(y)) return 0;
+  const base = y === b.lemma, gender = b.gender;
+  if (a.p === "a" && base) {
+    if (gender === 1 && a.lemma === x && (/(?:ый|ий)$/.test(x) || x.endsWith("\u043E\u0439") && a.stress === x.length - 2) || gender === 2 && /(?:ая|яя)$/.test(x) || gender === 4 && /(?:ое|ее)$/.test(x)) return 2;
+    return 0;
+  }
+  if (/^(?:как|словно|будто)$/.test(x) && base) return 1.35;
+  const plural = !base && (/(?:ов|ев|ей)$/.test(y) && !(gender === 2 && /[ая]$/.test(b.lemma)) || /[аяо]$/.test(b.lemma) && b.lemma.slice(0, -1) === y || y === "\u043B\u0435\u0442");
+  if (/^(?:пять|шесть|семь|восемь|девять|десять|сто|двести|триста|тысяча)$/.test(x))
+    return plural ? 2.5 : 0;
+  const gen = plural || !base && (gender === 2 ? /[ыи]$/.test(y) : /[ая]$/.test(y));
+  if (/^(?:без|из|от|до|для|нет|у|после|вместо|кроме|мимо|ради)$/.test(x)) return gen ? 1 : 0;
+  if (a.p === "n" && a.gender && a.lemma === x && x.length >= 3 && gen && y !== "\u043B\u0435\u0442" && a.related.has(y)) return 1;
+  const acc = base && gender === 1 && !/[ая]$/.test(y) || !base && gender === 2 && /[ую]$/.test(y);
+  if (/^(?:на|за|про|под)$/.test(x) && acc) return 0.9;
+  if (x === "\u043D\u0430" && !base && /(?:е|ах|ях)$/.test(y)) return 1;
+  if (/^(?:под|за|перед)$/.test(x) && !base && /(?:ом|ем|ём|ой|ами|ями)$/.test(y)) return 1;
+  if (x === "\u043F\u043E" && !base && /(?:ам|ям|у|ю)$/.test(y)) return 1;
+  return 0;
+}
+function select(choices, known) {
+  const hits = [], used = /* @__PURE__ */ new Set(), starts = /* @__PURE__ */ new Set();
+  for (const { left, right, rank: rank2 } of choices.sort(byRank)) {
+    if (used.has(right.lemma) || left && starts.has(left.lemma)) continue;
+    const words = left ? [left, right] : [right];
+    const text = words.map((e) => e.word).join(" ");
+    if (known.has(plain(text))) continue;
+    const label = words.map((e) => markStress(e.word, e.stress)).join(" ");
+    hits.push({ text, label, score: rank2 });
+    used.add(right.lemma);
+    if (left) starts.add(left.lemma);
+    if (hits.length >= (left ? MAX_PAIRS : MAX_SINGLES)) break;
+  }
+  return hits;
+}
+async function generateRhymes(dict, phrases, parts, level, current = () => true) {
+  var _a2;
+  const empty = { pairs: [], singles: [] };
+  if (!current() || !dict.words || parts.some((p) => p.stress === null)) return empty;
+  const q = combine(parts.map(sound)), key = bucket(q.vowels);
+  if (!key || q.vowels.length < 2) return empty;
+  const n = q.vowels.length, stressed = n - Number(key.slice(1)), end = ending(q);
+  const offsets = [];
+  for (let i = 0; i < q.phones.length; i++) if ("\u0430\u044D\u043E\u0443\u044B\u0438\u044A".includes(q.phones[i])) offsets.push(i);
+  const excluded = /* @__PURE__ */ new Set();
+  for (const { word } of parts) {
+    excluded.add(plain(word));
+    for (const lemma of dict.lemmasOf(word)) excluded.add(plain(lemma));
+  }
+  const known = new Set(((_a2 = phrases.get(key)) != null ? _a2 : []).map((e) => plain(e.text)));
+  const index = dict.words;
+  if (!indices.has(index)) indices.set(index, buildRows(index));
+  const rows = await indices.get(index);
+  if (!current()) return empty;
+  const pairs = [], singles = [];
+  const segment = (vowels, phones, right) => shortlist(dict, rows, { vowels, phones, right, anchor: vowels.length - Number(key.slice(1)), cons: consonantSkeleton(phones) }, level, excluded, end, current);
+  if (parts.length > 1) {
+    for (const delta of [0, -1, 1]) {
+      if (stressed + delta < 0 || !rows.has(n + delta)) continue;
+      const vowels = delta < 0 ? q.vowels.slice(1) : delta > 0 ? "\u0430" + q.vowels : q.vowels;
+      const phones = delta < 0 ? q.phones.slice(offsets[1]) : delta > 0 ? "\u0430" + q.phones : q.phones;
+      const list = await segment(vowels, phones, true);
+      if (!current()) return empty;
+      for (const right of list) {
+        const r = compare(q, combine([right.spoken]), end);
+        if (!r.ok) continue;
+        const long = n - stressed >= 3;
+        const rank2 = (long ? 0.3 * r.score + 0.1 * r.similarity + 0.6 * right.tail : 0.45 * r.score + 0.26 * r.similarity + 0.29 * right.tail - Math.abs(delta) * 0.024) + 9e-3 * (right.f + right.quality);
+        singles.push({ right, rank: rank2 });
+      }
+    }
+  }
+  let start = performance.now();
+  for (let cut = stressed === 0 && n >= 3 ? 0 : 1; cut <= stressed; cut++) {
+    if (!rows.has(cut || 1) || !rows.has(n - cut)) continue;
+    const rightSide = await segment(q.vowels.slice(cut), q.phones.slice(offsets[cut]), true);
+    if (!current()) return empty;
+    if (!rightSide.length) continue;
+    const leftSide = cut ? await segment(q.vowels.slice(0, cut), q.phones.slice(0, offsets[cut]), false) : (await segment("\u0430", "\u0430", false)).filter((e) => e.stress < 0);
+    if (!current()) return empty;
+    for (const left of leftSide) {
+      if (performance.now() - start > 9) {
+        await nextTurn();
+        if (!current()) return empty;
+        start = performance.now();
+      }
+      for (const right of rightSide) {
+        if (right.tail < 0.48) continue;
+        const fit = agreement(left, right);
+        if (!fit || looksSameRoot(left.word, right.word)) continue;
+        const r = compare(q, combine([left.spoken, right.spoken]), end);
+        if (!r.ok) continue;
+        const linked = left.related.has(right.word) || left.related.has(right.lemma);
+        const rank2 = 0.4 * r.score + 0.36 * r.similarity + 0.24 * right.tail + 7e-3 * (left.f + right.f) + 0.06 * fit + (linked ? 0.12 : 0) + 9e-3 * (left.quality + right.quality);
+        pairs.push({ left, right, rank: rank2 });
+      }
+    }
+  }
+  return { pairs: select(pairs, known), singles: select(singles, known) };
+}
+
 // src/wiki.ts
 function selectReading(reading, stress) {
   const { articles, lemma } = reading;
@@ -7606,7 +8010,6 @@ var POS_LABEL = () => ({
   i: t("posI"),
   x: ""
 });
-var lexCat = (f) => f >= 6 ? 0 : f >= 5 ? 1 : f >= 4 ? 2 : f >= 3 ? 3 : f >= 1 ? 4 : 5;
 var lexLabels = () => [t("lexBase"), t("lexDaily"), t("lexFreq"), t("lexCommon"), t("lexLess"), t("lexRare")];
 var clausulaOf = (word, s) => countSyllables(word.slice(s));
 var clausula = (e) => clausulaOf(e.word, e.s);
@@ -7808,7 +8211,11 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.multiColShown = [PAGE, PAGE];
     this.multiSameSyl = true;
     this.multiDictBox = null;
+    this.generatedBox = null;
+    this.generationSeq = 0;
+    this.generation = Promise.resolve();
     this.multiPhraseHits = null;
+    this.multiIndex = null;
     this.multiPhraseEmpty = "";
     this.multiPaintCols = null;
     this.homophones = null;
@@ -7990,6 +8397,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
   }
   /** Точка входа: показать слово (из двойного Ctrl+C, меню, команды, инпута или двойного клика по чипу). */
   async showWord(raw, targetTab) {
+    var _a3, _b3;
     let _a2, _b2;
     const query = parseQuery(raw);
     if (!query)
@@ -8038,16 +8446,15 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.translations = null;
     this.parts = readPhrase(dict, query, (w) => this.plugin.getUserStress(w));
     this.word = this.parts[this.parts.length - 1].word;
-    if (this.parts.length === 1) {
+    if (this.parts.length === 1 && !query.includes("\u0301")) {
       if (this.navStack[this.navPos] === query) this.navStack[this.navPos] = this.word;
       this.query = this.word;
       this.inputEl.value = this.word;
     }
     const variants = dict.lookup(this.word);
     this.variants = variants != null ? variants : [];
-    const user = this.plugin.getUserStress(this.word);
-    const valid = user !== void 0 && user < this.word.length && VOWELS.includes(this.word[user]);
-    this.stress = valid ? user : (_b2 = (_a2 = this.variants[0]) == null ? void 0 : _a2.s) != null ? _b2 : null;
+    const last = this.parts[this.parts.length - 1];
+    this.stress = last.stress != null && last.stress >= 0 ? last.stress : (_b3 = (_a3 = this.variants[0]) == null ? void 0 : _a3.s) != null ? _b3 : null;
     if (this.stress === null && countSyllables(this.word) === 1) {
       for (let i = 0; i < this.word.length; i++) {
         if (VOWELS.includes(this.word[i])) {
@@ -8844,6 +9251,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
     this.copyTimers.clear();
   }
   async onClose() {
+    this.generationSeq++;
     this.stopPronunciation();
     this.cancelCopyTimers();
   }
@@ -8969,6 +9377,12 @@ var RhymesView = class extends import_obsidian4.ItemView {
     row.toggleClass("is-grid", tight);
   }
   renderBody() {
+    this.multiPaintCols = null;
+    this.multiIndex = null;
+    this.generatedBox = null;
+    this.generationSeq++;
+    this.multiDictBox = null;
+    this.multiPhraseHits = null;
     this.stopPronunciation();
     this.cancelCopyTimers();
     this.bodyEl.empty();
@@ -9025,18 +9439,29 @@ var RhymesView = class extends import_obsidian4.ItemView {
   async renderMulti(host) {
     const status = host.createDiv({ cls: "rr-status" });
     const missing = this.parts.find((p) => p.stress === null);
-    if (missing) return status.setText(t("multiMissing") + "\xAB" + missing.word + "\xBB");
+    if (missing) {
+      status.setText(t("multiMissing") + "\xAB" + missing.word + "\xBB");
+      const tail = this.parts.slice(-2);
+      if (this.parts.length < 3 || tail.some((p) => p.stress === null) || !tail.some((p) => p.stress >= 0)) return;
+    }
     if (countSyllables(this.query) < 2) return status.setText(t("multiShort"));
     if (!this.parts.some((p) => p.stress >= 0)) return status.setText(t("multiStress"));
-    status.remove();
+    if (!missing) status.remove();
+    if (!missing) {
+      this.renderLexScale(host, () => this.refreshMultiLex());
+      this.generatedBox = host.createDiv({ cls: "rr-multi-auto" });
+      this.generatedBox.createDiv({ cls: "rr-multi-count", text: t("multiGenerating") });
+    }
     this.multiDictBox = host.createDiv({ cls: "rr-multi-dict" });
     this.multiPhraseHits = null;
     this.multiPhraseEmpty = "";
     this.paintMultiPhrases();
-    this.renderMultiBuild(host);
+    if (!missing) this.renderMultiBuild(host);
     const seq = this.loadSeq;
     const index = await this.plugin.dict.multiIndex();
     if (seq !== this.loadSeq || this.resultsHost !== host) return;
+    this.multiIndex = index;
+    this.refreshGenerated();
     if (!index.size) {
       this.multiPhraseHits = [];
       this.multiPhraseEmpty = t("multiNone");
@@ -9072,40 +9497,76 @@ var RhymesView = class extends import_obsidian4.ItemView {
       return;
     }
     const matches = this.multiPhraseHits.filter((hit) => this.multiPhraseLexOk(hit.text));
-    if (!matches.length) {
-      dictBox.createDiv({ cls: "rr-status", text: t("multiEmpty") });
+    if (matches.length) {
+      this.showPhraseGroup(dictBox, t("multiCount"), matches, 8);
       return;
     }
-    dictBox.createDiv({ cls: "rr-multi-count", text: t("multiCount") + " \xB7 " + matches.length });
-    const list = dictBox.createDiv({ cls: "rr-list" });
+    if (!this.multiIndex) return;
+    const { tail, loose, hidden } = alternatives(this.multiIndex, this.parts, this.multiPhraseHits, (text) => this.multiPhraseLexOk(text));
+    if (tail.length) {
+      const label = this.parts.slice(-2).map((p) => {
+        var _a2;
+        return markStress(p.word, (_a2 = p.stress) != null ? _a2 : -1);
+      }).join(" ");
+      this.showPhraseGroup(dictBox, t("multiTail") + " \xAB" + label + "\xBB", tail, 4);
+    }
+    if (loose.length) this.showPhraseGroup(dictBox, t("multiLoose"), loose, 4);
+    if (hidden.length) this.showPhraseGroup(dictBox, t("multiHidden"), hidden, 4);
+    if (!tail.length && !loose.length && !hidden.length && !this.parts.some((p) => p.stress === null))
+      dictBox.createDiv({ cls: "rr-status", text: t("multiEmpty") });
+  }
+  showPhraseGroup(host, title, hits, initial) {
+    host.createDiv({ cls: "rr-multi-count", text: title + " \xB7 " + hits.length });
+    const list = host.createDiv({ cls: "rr-list" });
     const hint = t("chipHint");
-    const append = (from) => {
-      for (const hit of matches.slice(from, this.shown)) {
+    const append = (from, size) => {
+      const end = Math.min(from + size, hits.length);
+      for (const hit of hits.slice(from, end)) {
         const chip = list.createSpan({ cls: "rr-chip", text: hit.label });
         chip.title = hint;
         this.attachWordActions(chip, hit.text);
       }
-      if (matches.length <= this.shown)
-        return;
-      const more = dictBox.createEl("button", { cls: "rr-more", text: t("showMore") + " (" + (matches.length - this.shown) + ")" });
+      if (end === hits.length) return;
+      const more = list.createEl("button", { cls: "rr-more", text: t("showMore") + " (" + (hits.length - end) + ")" });
       more.addEventListener("click", () => {
         more.remove();
-        const start = this.shown;
-        this.shown += PAGE_MORE;
-        append(start);
+        append(end, PAGE_MORE);
       });
     };
-    append(0);
+    append(0, initial);
+  }
+  refreshGenerated() {
+    const box = this.generatedBox, index = this.multiIndex;
+    if (!box || !index) return;
+    const id = ++this.generationSeq, query = this.loadSeq;
+    const current = () => id === this.generationSeq && query === this.loadSeq && box === this.generatedBox;
+    const parts = this.parts.map((p) => ({ ...p }));
+    const level = this.plugin.settings.lexLevel;
+    box.empty();
+    box.createDiv({ cls: "rr-multi-count", text: t("multiGenerating") });
+    this.generation = generateRhymes(this.plugin.dict, index, parts, level, current).then(({ pairs, singles }) => {
+      if (!current()) return;
+      box.empty();
+      if (pairs.length) this.showPhraseGroup(box, t("multiPairs"), pairs, 6);
+      if (singles.length) this.showPhraseGroup(box, t("multiSingles"), singles, 6);
+      if (!pairs.length && !singles.length) box.createDiv({ cls: "rr-multi-count", text: t("multiNoGenerated") });
+    }).catch((error) => {
+      if (!current()) return;
+      console.error("Russian Rhymes: generation failed", error);
+      box.setText(t("multiGenerateFailed"));
+    });
   }
   refreshMultiLex() {
     var _a2;
     this.shown = PAGE;
     this.multiColShown = [PAGE, PAGE];
     this.paintMultiPhrases();
+    this.refreshGenerated();
     (_a2 = this.multiPaintCols) == null ? void 0 : _a2.call(this);
   }
   /** Два столбца рифм: взгляд цепляется за слово слева и ищет пару справа. */
   renderMultiBuild(host) {
+    this.multiPaintCols = null;
     const slots = this.multiSlots();
     if (slots.length < 2)
       return;
@@ -9117,13 +9578,23 @@ var RhymesView = class extends import_obsidian4.ItemView {
       type: "button",
       text: this.multiSameSyl ? t("multiSameSyl") : t("multiAnySyl")
     });
-    this.renderLexScale(tools, () => this.refreshMultiLex());
     const pair = box.createDiv({ cls: "rr-multi-pair" });
     const cols = box.createDiv({ cls: "rr-multi-cols" });
+    const sources = [this.multiLeftRhymes(slots[0]), this.multiRightRhymes(slots[1])];
+    const columns = slots.map(() => cols.createDiv({ cls: "rr-multi-col" }));
+    const paint = (n) => {
+      const col = columns[n];
+      col.empty();
+      const words = this.multiColWords(slots[n], n, sources[n]);
+      if (this.multiPick[n] && !words.some((e) => e.word === this.multiPick[n] && e.s === this.multiPickStress[n])) {
+        this.multiPick[n] = "";
+        this.multiPickStress[n] = -1;
+      }
+      this.renderMultiCol(col, slots[n], n, words, pair, () => paint(1));
+    };
     const paintCols = () => {
-      cols.empty();
-      this.multiKeepPicks(slots);
-      slots.forEach((part, n) => this.renderMultiCol(cols, part, n, pair, paintCols));
+      paint(0);
+      paint(1);
       this.paintMultiPair(pair);
     };
     this.multiPaintCols = paintCols;
@@ -9141,18 +9612,6 @@ var RhymesView = class extends import_obsidian4.ItemView {
       return [stressed[0], stressed[stressed.length - 1]];
     return stressed;
   }
-  multiKeepPicks(slots) {
-    slots.forEach((part, n) => {
-      if (!this.multiPick[n]) return;
-      if (!this.multiColWords(part, n).some((e) => e.word === this.multiPick[n])) {
-        this.multiPick[n] = "";
-        this.multiPickStress[n] = -1;
-      }
-    });
-  }
-  multiPhraseSyl() {
-    return this.parts.reduce((n, p) => n + countSyllables(p.word), 0);
-  }
   multiRightTargetSyl() {
     const slots = this.multiSlots();
     const rightSelf = countSyllables(slots[1].word);
@@ -9160,14 +9619,6 @@ var RhymesView = class extends import_obsidian4.ItemView {
       return rightSelf;
     const leftSyl = countSyllables(this.multiPick[0]);
     return Math.max(leftSyl === 1 ? 2 : leftSyl, rightSelf);
-  }
-  /** В словаре «пошел» и «отвел» записаны через е, а звучат как «пошёл» и «отвёл». */
-  multiSpokenYo(word, stress) {
-    if (stress < 0 || word[stress] !== "\u0435")
-      return word;
-    if (stress === word.length - 2 && /(?:шел|чел|жег|нес|вел)$/.test(word))
-      return word.slice(0, stress) + "\u0451" + word.slice(stress + 1);
-    return word;
   }
   multiFitsQuery(query, word, stress) {
     const q = rhymeKey(query.word, query.stress);
@@ -9186,16 +9637,13 @@ var RhymesView = class extends import_obsidian4.ItemView {
     const out = [];
     for (const form of forms) {
       for (const e of dict.soundsFor(form, part.stress).rhymes) {
-        const word = this.multiSpokenYo(e.word, e.s);
+        const word = e.word;
         if (seen.has(word) || seen.has(e.word))
           continue;
-        if (word !== e.word && !this.multiFitsQuery(part, word, e.s))
-          continue;
-        if (word === e.word && form !== part.word && !this.multiFitsQuery(part, word, e.s))
+        if (form !== part.word && !this.multiFitsQuery(part, word, e.s))
           continue;
         seen.add(word);
-        seen.add(e.word);
-        out.push(word === e.word ? e : { ...e, word });
+        out.push(e);
       }
     }
     out.sort((a, b) => {
@@ -9213,67 +9661,47 @@ var RhymesView = class extends import_obsidian4.ItemView {
     }
   }
   multiLeftRhymes(part) {
-    const selfClausula = clausulaOf(part.word, part.stress);
     const seen = /* @__PURE__ */ new Set([part.word]);
-    const out = [];
-    const stem = stressedClosedSyllable(part.word, part.stress);
-    if (stem)
-      this.multiCollectRhymes({ word: stem.text, stress: stem.stress }, seen, out);
-    const open = stressedOpenSyllable(part.word, part.stress);
-    if (open)
-      this.multiCollectRhymes({ word: open.text, stress: open.stress }, seen, out);
-    for (const e of this.multiRhymes(part)) {
-      if (seen.has(e.word) || clausula(e) !== selfClausula)
-        continue;
-      seen.add(e.word);
-      out.push(e);
-    }
-    return out;
-  }
-  multiLeftNear(part) {
-    const open = stressedOpenSyllable(part.word, part.stress);
+    const source = [];
     const near = /* @__PURE__ */ new Set();
-    if (!open)
-      return near;
-    const exact = /* @__PURE__ */ new Set([part.word]);
     const stem = stressedClosedSyllable(part.word, part.stress);
-    if (stem) {
-      for (const e of this.multiRhymes({ word: stem.text, stress: stem.stress }))
-        exact.add(e.word);
+    if (stem) this.multiCollectRhymes({ word: stem.text, stress: stem.stress }, seen, source);
+    const full = this.multiRhymes(part);
+    const exact = new Set(full.map((e) => e.word));
+    const open = stressedOpenSyllable(part.word, part.stress);
+    if (open) {
+      for (const e of this.multiRhymes({ word: open.text, stress: open.stress })) {
+        if (seen.has(e.word)) continue;
+        if (!exact.has(e.word)) near.add(e.word);
+        seen.add(e.word);
+        source.push(e);
+      }
     }
-    for (const e of this.multiRhymes(part))
-      exact.add(e.word);
-    for (const e of this.multiRhymes({ word: open.text, stress: open.stress })) {
-      if (!exact.has(e.word))
-        near.add(e.word);
+    const selfClausula = clausulaOf(part.word, part.stress);
+    for (const e of full) {
+      if (seen.has(e.word) || clausula(e) !== selfClausula) continue;
+      seen.add(e.word);
+      source.push(e);
     }
-    return near;
+    return { source, near };
   }
   multiRightRhymes(part) {
     const seen = /* @__PURE__ */ new Set([part.word, part.word.replace(/ё/g, "\u0435")]);
-    const out = [];
-    this.multiCollectRhymes(part, seen, out);
+    const source = [];
+    const near = /* @__PURE__ */ new Set();
+    this.multiCollectRhymes(part, seen, source);
     for (const swap of stressedSonorantSwaps(part.word, part.stress)) {
       for (const e of this.multiRhymes({ word: swap.text, stress: swap.stress })) {
         const syl = stressedSyllable(e.word, e.s);
-        if (seen.has(e.word) || !syl || syl.text !== swap.text)
-          continue;
+        if (seen.has(e.word) || !syl || syl.text !== swap.text) continue;
         seen.add(e.word);
-        out.push(e);
+        near.add(e.word);
+        source.push(e);
       }
     }
-    return out;
+    return { source, near };
   }
-  multiRightNear(part) {
-    const near = /* @__PURE__ */ new Set();
-    const exact = new Set(this.multiRhymes(part).map((e) => e.word));
-    for (const e of this.multiRightRhymes(part)) {
-      if (!exact.has(e.word))
-        near.add(e.word);
-    }
-    return near;
-  }
-  multiColWords(part, n) {
+  multiColWords(part, n, { source, near }) {
     var _a2, _b2, _c;
     const dict = this.plugin.dict;
     const variant = (_a2 = dict.lookup(part.word)) == null ? void 0 : _a2.find((v) => v.s === part.stress);
@@ -9285,20 +9713,13 @@ var RhymesView = class extends import_obsidian4.ItemView {
       syl: countSyllables(part.word),
       exact: true
     };
-    const source = n === 0 ? this.multiLeftRhymes(part) : this.multiRightRhymes(part);
+    const target = n === 0 ? self.syl : this.multiRightTargetSyl();
     const rhymes = source.filter((e) => {
       if (lexCat(e.f) >= this.plugin.settings.lexLevel)
         return false;
-      if (!this.multiSameSyl)
-        return true;
-      if (n === 0)
-        return true;
-      if (!this.multiPick[0])
-        return Math.abs(e.syl - self.syl) <= 1;
-      return Math.abs(e.syl - this.multiRightTargetSyl()) <= 1;
+      return !this.multiSameSyl || n === 0 || Math.abs(e.syl - target) <= 1;
     });
-    const lifted = liftNearRhymes(rhymes, n === 0 ? this.multiLeftNear(part) : this.multiRightNear(part));
-    const target = n === 0 ? self.syl : this.multiRightTargetSyl();
+    const lifted = liftNearRhymes(rhymes, near);
     lifted.sort((a, b) => Math.abs(a.syl - target) - Math.abs(b.syl - target));
     return [self, ...lifted.filter((e) => e.word !== self.word)];
   }
@@ -9309,9 +9730,22 @@ var RhymesView = class extends import_obsidian4.ItemView {
       return n + t("multiSyl234");
     return n + t("multiSyl5");
   }
-  renderMultiCol(host, part, n, pair, paintCols) {
-    const col = host.createDiv({ cls: "rr-multi-col" });
-    const words = this.multiColWords(part, n);
+  // Тот же расчёт, что под собранной парой. Повтор последнего слова
+  // доступен в обычной группе, но не занимает место в подсказках.
+  bestPairWords(words, part) {
+    const score = phraseScorer(this.parts);
+    const matches = [];
+    for (const entry of words) {
+      if (entry.word === part.word) continue;
+      const assembled = this.multiAssembled(entry);
+      if (!assembled) continue;
+      const result = score(assembled);
+      if (result.ok) matches.push({ entry, score: result.score });
+    }
+    return matches.sort((a, b) => b.score - a.score || b.entry.f - a.entry.f).slice(0, 10).map((m) => m.entry);
+  }
+  renderMultiCol(col, part, n, words, pair, paintRight) {
+    const best = n === 1 && this.multiPick[0] ? this.bestPairWords(words, part) : [];
     const target = n === 0 ? countSyllables(part.word) : this.multiRightTargetSyl();
     col.createDiv({
       cls: "rr-multi-col-head",
@@ -9323,6 +9757,7 @@ var RhymesView = class extends import_obsidian4.ItemView {
       list.empty();
       const groups = /* @__PURE__ */ new Map();
       for (const e of words) {
+        if (best.includes(e)) continue;
         const bucket2 = groups.get(e.syl);
         if (bucket2)
           bucket2.push(e);
@@ -9330,14 +9765,18 @@ var RhymesView = class extends import_obsidian4.ItemView {
           groups.set(e.syl, [e]);
       }
       const order = [...groups.keys()].sort((a, b) => Math.abs(a - target) - Math.abs(b - target) || a - b);
+      if (best.length) {
+        groups.set(-1, best);
+        order.unshift(-1);
+      }
       let hidden = 0;
       for (const syl of order) {
         const group = groups.get(syl);
-        list.createDiv({ cls: "rr-multi-syl-head", text: this.multiSylLabel(syl) });
+        list.createDiv({ cls: "rr-multi-syl-head", text: syl === -1 ? t("multiBest") : this.multiSylLabel(syl) });
         for (const e of group.slice(0, this.multiColShown[n])) {
           const lc = lexCat(e.f);
           const chip = list.createSpan({
-            cls: `rr-chip rr-multi-word rr-lex${lc}` + (this.multiPick[n] === e.word ? " is-picked" : ""),
+            cls: `rr-chip rr-multi-word rr-lex${lc}` + (syl === -1 ? " is-best" : "") + (this.multiPick[n] === e.word ? " is-picked" : ""),
             text: markStress(e.word, e.s)
           });
           chip.title = hint;
@@ -9346,13 +9785,12 @@ var RhymesView = class extends import_obsidian4.ItemView {
           chip.addEventListener("click", () => {
             this.multiPick[n] = e.word;
             this.multiPickStress[n] = e.s;
-            if (n === 0 && this.multiSameSyl) {
-              this.multiColShown[1] = PAGE;
-              paintCols();
-              return;
-            }
             for (const other of list.querySelectorAll(".rr-multi-word"))
               other.classList.toggle("is-picked", other === chip);
+            if (n === 0) {
+              this.multiColShown[1] = PAGE;
+              paintRight();
+            }
             this.paintMultiPair(pair);
           });
           chip.addEventListener("dblclick", () => void this.showWord(e.word));
@@ -9372,8 +9810,9 @@ var RhymesView = class extends import_obsidian4.ItemView {
     };
     paint();
   }
-  multiAssembled() {
-    const [left, right] = this.multiPick;
+  multiAssembled(candidate) {
+    var _a2, _b2;
+    const left = this.multiPick[0], right = (_a2 = candidate == null ? void 0 : candidate.word) != null ? _a2 : this.multiPick[1];
     if (!left || !right)
       return null;
     const slots = this.multiSlots();
@@ -9382,9 +9821,11 @@ var RhymesView = class extends import_obsidian4.ItemView {
     const i0 = this.parts.indexOf(slots[0]);
     const i1 = this.parts.lastIndexOf(slots[1]);
     return [
+      ...this.parts.slice(0, i0),
       { word: left, stress: this.multiPickStress[0] },
       ...this.parts.slice(i0 + 1, i1),
-      { word: right, stress: this.multiPickStress[1] }
+      { word: right, stress: (_b2 = candidate == null ? void 0 : candidate.s) != null ? _b2 : this.multiPickStress[1] },
+      ...this.parts.slice(i1 + 1)
     ];
   }
   paintMultiPair(pair) {

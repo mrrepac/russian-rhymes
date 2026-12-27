@@ -9,3 +9,4 @@ export { convertDsl } from "../src/dsl";
 export * as phonetics from "../src/phonetics";
 export { default as RussianRhymesPlugin } from "../src/main";
 export * as multi from "../src/multi";
+export { generateRhymes } from "../src/generate";
