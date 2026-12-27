@@ -1670,16 +1670,16 @@ const RhymesView = class extends ItemView {
     if (countSyllables(this.query) < 2) return status.setText(t("multiShort"));
     if (!this.parts.some(p => p.stress >= 0)) return status.setText(t("multiStress"));
     if (!missing) status.remove();
-    if (!missing) {
-      this.renderLexScale(host, () => this.refreshMultiLex());
-      this.generatedBox = host.createDiv({ cls: "rr-multi-auto" });
-      this.generatedBox.createDiv({cls:"rr-multi-count", text:t("multiGenerating")});
-    }
+    if (!missing) this.renderLexScale(host, () => this.refreshMultiLex());
     this.multiDictBox = host.createDiv({ cls: "rr-multi-dict" });
     this.multiPhraseHits = null;
     this.multiPhraseEmpty = "";
     this.paintMultiPhrases();
-    if (!missing) this.renderMultiBuild(host);
+    if (!missing) {
+      this.generatedBox = host.createDiv({ cls: "rr-multi-auto" });
+      this.generatedBox.createDiv({ cls: "rr-multi-count", text: t("multiGenerating") });
+      this.renderMultiBuild(host);
+    }
     const seq = this.loadSeq;
     const index = await this.plugin.dict.multiIndex();
     if (seq !== this.loadSeq || this.resultsHost !== host) return;

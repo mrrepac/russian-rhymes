@@ -7147,12 +7147,12 @@ var en = {
   multiStress: "Click a vowel to set or remove stress for this search.",
   multiMissing: "Select the stressed vowel in ",
   multiShort: "Select at least two syllables to search for expressions.",
-  multiPairs: "Two words",
+  multiPairs: "Compound rhymes",
   multiSingles: "One word",
   multiGenerating: "Finding rhymes\u2026",
   multiNoGenerated: "No generated matches at this vocabulary level.",
   multiGenerateFailed: "Could not generate rhymes.",
-  multiCount: "Dictionary phrases",
+  multiCount: "Ready-made phrases",
   multiTail: "Last two words",
   multiLoose: "Looser rhythm",
   multiHidden: "Outside your vocabulary level",
@@ -7450,12 +7450,12 @@ var ru = {
   multiStress: "\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u0433\u043B\u0430\u0441\u043D\u0443\u044E, \u0447\u0442\u043E\u0431\u044B \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u0438\u043B\u0438 \u0441\u043D\u044F\u0442\u044C \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u0435 \u0432 \u044D\u0442\u043E\u043C \u0437\u0430\u043F\u0440\u043E\u0441\u0435.",
   multiMissing: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0443\u0434\u0430\u0440\u0435\u043D\u0438\u0435 \u0432 \u0441\u043B\u043E\u0432\u0435 ",
   multiShort: "\u0414\u043B\u044F \u043F\u043E\u0438\u0441\u043A\u0430 \u043F\u043E \u0444\u0440\u0430\u0437\u0430\u043C \u0432\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u0445\u043E\u0442\u044F \u0431\u044B \u0434\u0432\u0430 \u0441\u043B\u043E\u0433\u0430.",
-  multiPairs: "\u0414\u0432\u0430 \u0441\u043B\u043E\u0432\u0430",
+  multiPairs: "\u0421\u043E\u0441\u0442\u0430\u0432\u043D\u044B\u0435 \u0440\u0438\u0444\u043C\u044B",
   multiSingles: "\u041E\u0434\u043D\u043E \u0441\u043B\u043E\u0432\u043E",
   multiGenerating: "\u041F\u043E\u0434\u0431\u0438\u0440\u0430\u044E \u0440\u0438\u0444\u043C\u044B\u2026",
   multiNoGenerated: "\u041D\u0430 \u044D\u0442\u043E\u043C \u0443\u0440\u043E\u0432\u043D\u0435 \u043B\u0435\u043A\u0441\u0438\u043A\u0438 \u043D\u043E\u0432\u044B\u0445 \u0440\u0438\u0444\u043C \u043D\u0435\u0442.",
   multiGenerateFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043E\u0431\u0440\u0430\u0442\u044C \u0440\u0438\u0444\u043C\u044B.",
-  multiCount: "\u0424\u0440\u0430\u0437\u044B \u0438\u0437 \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
+  multiCount: "\u0413\u043E\u0442\u043E\u0432\u044B\u0435 \u0444\u0440\u0430\u0437\u044B",
   multiTail: "\u041A \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u043C \u0434\u0432\u0443\u043C \u0441\u043B\u043E\u0432\u0430\u043C",
   multiLoose: "\u0421\u0432\u043E\u0431\u043E\u0434\u043D\u0435\u0435 \u043F\u043E \u0440\u0438\u0442\u043C\u0443",
   multiHidden: "\u0417\u0430 \u043F\u0440\u0435\u0434\u0435\u043B\u0430\u043C\u0438 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0439 \u043B\u0435\u043A\u0441\u0438\u043A\u0438",
@@ -9447,16 +9447,16 @@ var RhymesView = class extends import_obsidian4.ItemView {
     if (countSyllables(this.query) < 2) return status.setText(t("multiShort"));
     if (!this.parts.some((p) => p.stress >= 0)) return status.setText(t("multiStress"));
     if (!missing) status.remove();
-    if (!missing) {
-      this.renderLexScale(host, () => this.refreshMultiLex());
-      this.generatedBox = host.createDiv({ cls: "rr-multi-auto" });
-      this.generatedBox.createDiv({ cls: "rr-multi-count", text: t("multiGenerating") });
-    }
+    if (!missing) this.renderLexScale(host, () => this.refreshMultiLex());
     this.multiDictBox = host.createDiv({ cls: "rr-multi-dict" });
     this.multiPhraseHits = null;
     this.multiPhraseEmpty = "";
     this.paintMultiPhrases();
-    if (!missing) this.renderMultiBuild(host);
+    if (!missing) {
+      this.generatedBox = host.createDiv({ cls: "rr-multi-auto" });
+      this.generatedBox.createDiv({ cls: "rr-multi-count", text: t("multiGenerating") });
+      this.renderMultiBuild(host);
+    }
     const seq = this.loadSeq;
     const index = await this.plugin.dict.multiIndex();
     if (seq !== this.loadSeq || this.resultsHost !== host) return;

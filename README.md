@@ -4,14 +4,14 @@ An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): r
 
 Русское описание: [README.ru.md](README.ru.md)
 
-Version **3.0.1** adds automatic two-word rhymes and reverse phrase-to-word search to Multi.
+In **3.0.2**, Multi shows Ready-made phrases first, followed by Compound rhymes and One word. The rhyme constructor stays at the bottom.
 
 ## Highlights
 
 - **Rhymes by sound, not by spelling** — a phonetic rhyme key (stress-tail normalization: vowel reduction, final devoicing, consonant clusters) groups words the way they actually sound. Four tiers: exact · near · slant (consonance) · assonance, plus alliteration.
-- **Multi** — select a phrase and press Ctrl+C twice. For a single word, open Multi manually. The Two words group suggests generated pairs such as «пистоле́т» → «три́ста лет». With a phrase, the One word group also offers reverse matches such as «вы́шел вон» → «эшело́н».
-- **Automatic suggestions** run offline. Adjust stress or the vocabulary slider to recalculate them. Each group initially shows up to six results. Click to copy or right-click to save to the stash. Ranking uses rhythm, sound and basic grammar checks. Some combinations can still sound unnatural or make little sense. Expressions from phrase and idiom dictionaries appear separately.
-- **Rhyme constructor** — below the dictionary phrases, two columns rhyme the first and last stressed words of the query. Each column scrolls on its own. Click a word to put it in the pair; double-click to search rhymes for that word. The left column also rhymes the stressed syllable, so «красный» can meet «алмаз» or «рас», and «хитрый» can meet «грехи». The right column can meet a close last syllable, so «чел» can meet «ничем». Choose a word on the left to see up to ten suggestions ranked by the sound of the entire phrase. The other words stay grouped by syllable count. Matching allows an extra unstressed syllable before the first stress. The constructor does not check grammar or meaning.
+- **Multi** — select a phrase and press Ctrl+C twice. For a single word, open Multi manually. Ready-made phrases from the phrase and idiom dictionaries come first. Compound rhymes lists generated pairs such as «пистоле́т» → «три́ста лет». With a phrase, the One word group also offers reverse matches such as «вы́шел вон» → «эшело́н».
+- **Automatic suggestions** run offline. Adjust stress or the vocabulary slider to recalculate them. Each group initially shows up to six results. Click to copy or right-click to save to the stash. Ranking uses rhythm, sound and basic grammar checks. Some combinations can still sound unnatural or make little sense.
+- **Rhyme constructor** — below all results, two columns rhyme the first and last stressed words of the query. Each column scrolls on its own. Click a word to put it in the pair; double-click to search rhymes for that word. The left column also rhymes the stressed syllable, so «красный» can meet «алмаз» or «рас», and «хитрый» can meet «грехи». The right column can meet a close last syllable, so «чел» can meet «ничем». Choose a word on the left to see up to ten suggestions ranked by the sound of the entire phrase. The other words stay grouped by syllable count. Matching allows an extra unstressed syllable before the first stress. The constructor does not check grammar or meaning.
 - **When no dictionary phrase matches**, Multi shows any alternatives for the last two words, a looser rhythm, and matches outside the selected vocabulary level. Each group initially shows up to four suggestions. Your vocabulary setting stays unchanged.
 - **Stress marks** — type «за́мок» or «замо́к» with the accent included, or click any vowel to change the stress. The dictionary restores ё in common forms such as «живёт» and uses context for phrases like «со́рок минут» and «в глаза́». On Multi, a vowel click sets or clears stress for the current query only. Manual choices on the Rhymes tab are remembered, and the list of remembered ones sits in the settings, one click to forget.
 - **Meaning tab** — definitions with usage examples and etymology (from Russian Wiktionary), plus a collapsible word-forms table.
@@ -93,7 +93,7 @@ commit. The output is deliberately not minified.
 
 The headless test suite and the scripts that compile the dictionary from the sources above are
 kept outside this repository. `dict/` is not committed either — the data is published under the
-`dict` tag and downloaded by the plugin on first use. Pushing a version tag (`3.0.1`) publishes a
+`dict` tag and downloaded by the plugin on first use. Pushing a version tag (`3.0.2`) publishes a
 release with the three plugin files.
 
 ## License

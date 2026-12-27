@@ -71,7 +71,9 @@ assert(multi.scorePhrase(weak, read("несогласие")).ok);
 const results = view.bodyEl.byClass("rr-results")[0];
 const dictBox = results.byClass("rr-multi-dict")[0];
 const build = results.byClass("rr-multi-build")[0];
-assert(results.children.indexOf(dictBox) < results.children.indexOf(build));
+const autoBox = results.byClass("rr-multi-auto")[0];
+assert(results.children.indexOf(dictBox) < results.children.indexOf(autoBox));
+assert(results.children.indexOf(autoBox) < results.children.indexOf(build));
 const cols = view.bodyEl.byClass("rr-multi-col");
 assert.equal(cols.length, 2);
 assert.equal(view.bodyEl.byClass("rr-multi-title")[0].text, "Конструктор рифм");
@@ -209,7 +211,7 @@ assert.equal(plugin.settings.lexLevel, 3);
 const slider = view.bodyEl.byClass("rr-lex-slider")[0];
 slider.value = "6";
 slider.fire("input");
-assert(phraseBox().text.includes("Фразы из словаря"));
+assert(phraseBox().text.includes("Готовые фразы"));
 assert.equal(phraseBox().byClass("rr-multi-count").length, 1);
 slider.value = "3";
 slider.fire("input");
@@ -221,7 +223,7 @@ assert(phraseBox().text.includes("К последним двум словам"))
 assert(!view.bodyEl.byClass("rr-multi-col").length);
 await view.showWord("в глаза");
 await dict.multiIndex();
-assert(phraseBox().text.includes("Фразы из словаря"));
+assert(phraseBox().text.includes("Готовые фразы"));
 assert(!phraseBox().text.includes("Свободнее"));
 const generatedBox = () => view.bodyEl.byClass("rr-multi-auto")[0];
 async function generate(query) {
@@ -257,6 +259,8 @@ await view.generation;
 assert(suggestions(generatedBox()).includes("триста лет"));
 for (const [q, expected] of [["триста лет", "пистолет"], ["да или нет", "интернет"], ["вышел вон", "эшелон"]]) {
   const [, reverse] = await generate(q);
+  assert.deepEqual(generatedBox().byClass("rr-multi-count").map(el => el.text.split(" · ")[0]),
+    ["Составные рифмы", "Одно слово"]);
   assert.equal(suggestions(reverse)[0], expected);
   assert(suggestions(reverse).every(s => !s.includes(" ")));
 }
