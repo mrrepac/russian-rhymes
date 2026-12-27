@@ -1,14 +1,17 @@
 # Russian Rhymes
 
-An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): rhymes, stress marks, meanings, synonyms and more for the selected word. Made for songwriters, poets and rappers who write in Russian.
+An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): rhymes, stress marks, meanings, synonyms and phrase rhymes. Made for songwriters, poets and rappers who write in Russian.
 
 Русское описание: [README.ru.md](README.ru.md)
+
+Version **3.0.0** includes phrase search and a rhyme constructor on the Multi tab.
 
 ## Highlights
 
 - **Rhymes by sound, not by spelling** — a phonetic rhyme key (stress-tail normalization: vowel reduction, final devoicing, consonant clusters) groups words the way they actually sound. Four tiers: exact · near · slant (consonance) · assonance, plus alliteration.
-- **Multi** — select a phrase and press Ctrl+C twice. The plugin first matches rhythm, vowels and consonants against dictionary expressions and idioms. Below that, the rhyme constructor shows two columns for the first and last stressed words; each column scrolls on its own. The Vocabulary slider is the same as on the Rhymes tab: it hides rare words in both the constructor and the dictionary phrases. The left column also rhymes the stressed syllable, so «красный» can meet «алмаз» or «рас», and «хитрый» can meet «грехи». The right column can meet a close last syllable, so «чел» can meet «ничем». After a short first word is picked, the right column switches to longer rhymes. The assembled pair is checked against the phrase rhythm and sound. Click a vowel to add or remove stress for this search. Other tabs use the last word. For a single word, open Multi manually.
-- **Stress marks** — every word is shown with its stress; click any vowel to move the stress and re-rank the rhymes. Your manual choices are remembered, and the list of remembered ones sits in the settings, one click to forget.
+- **Multi** — select a phrase and press Ctrl+C twice. The Multi tab opens on that phrase. Ready expressions from the phrase and idiom dictionaries appear first, ranked by rhythm, vowels and consonants. For a single word, open Multi manually.
+- **Rhyme constructor** — below the dictionary phrases, two columns rhyme the first and last stressed words of the query. Each column scrolls on its own. Click a word to put it in the pair; double-click to search rhymes for that word. The left column also rhymes the stressed syllable, so «красный» can meet «алмаз» or «рас», and «хитрый» can meet «грехи». The right column can meet a close last syllable, so «чел» can meet «ничем». After a short first word, the right column prefers longer rhymes: «затряс» brings up two-syllable words such as «колхоз». The assembled pair is checked against the phrase rhythm and sound. The Vocabulary slider hides rare words in both the constructor and the dictionary phrases.
+- **Stress marks** — every word is shown with its stress; click any vowel to move the stress and re-rank the rhymes. On Multi, a vowel click sets or clears stress for the current query only. Manual choices on the Rhymes tab are remembered, and the list of remembered ones sits in the settings, one click to forget.
 - **Meaning tab** — definitions with usage examples and etymology (from Russian Wiktionary), plus a collapsible word-forms table.
 - **English ↔ Russian** — select or type an English word to see offline Russian translations; Russian words also show English equivalents in **Meaning**. Double-click any translation to search for it.
 - **Associations tab** — synonyms, antonyms, hypernyms/hyponyms, related words, set phrases, proverbs, associations, metagrams and anagrams, each in a collapsible section.
@@ -25,11 +28,11 @@ An **offline Russian rhyming dictionary** for [Obsidian](https://obsidian.md): r
 
 ## Usage
 
-- Select a word or phrase and press **Ctrl+C twice** quickly to look it up (the delay is configurable; set it to 0 to disable).
-- Or open the panel from the ribbon (feather icon) / the command palette and type a word.
+- Select a word or phrase and press **Ctrl+C twice** quickly (the delay is configurable; set it to 0 to disable). A phrase opens **Multi**. A single word opens **Rhymes**; the other tabs still use the last word of a phrase.
+- Or open the panel from the ribbon (feather icon) / the command palette and type a word or phrase.
 - Or right-click a word in the editor → **Rhymes for "…"**.
 
-In the panel: single-click a word to copy it, double-click to jump into its rhymes, right-click to add it to the stash. After a double `Ctrl+C`, keep holding `Ctrl` and tap `Alt` to cycle through the sections (`Ctrl + ← / →` and horizontal swipe on mobile also work).
+In the panel: single-click a word to copy it, double-click to jump into its rhymes, right-click to add it to the stash. In the constructor, a single click picks the word for the pair. After a double `Ctrl+C`, keep holding `Ctrl` and tap `Alt` to cycle through the sections (`Ctrl + ← / →` and horizontal swipe on mobile also work).
 
 ## Dictionary and updates
 
@@ -88,7 +91,7 @@ commit. The output is deliberately not minified.
 
 The headless test suite and the scripts that compile the dictionary from the sources above are
 kept outside this repository. `dict/` is not committed either — the data is published under the
-`dict` tag and downloaded by the plugin on first use. Pushing a version tag (`2.0.0`) publishes a
+`dict` tag and downloaded by the plugin on first use. Pushing a version tag (`3.0.0`) publishes a
 release with the three plugin files.
 
 ## License
