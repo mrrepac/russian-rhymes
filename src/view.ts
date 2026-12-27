@@ -1,8 +1,8 @@
-import { parseQuery, readPhrase, findPhrases, type Part } from "./multi";
+import { parseQuery, readPhrase, findPhrases, scorePhrase, type Part } from "./multi";
 import { grammarFields, validGrammar, selectReading, type Reading } from "./wiki";
 import { ItemView, Menu, Notice, Platform, setIcon } from "obsidian";
 import type { Editor, WorkspaceLeaf } from "obsidian";
-import { VOWELS, countSyllables, looksSameRoot, markStress } from "./phonetics";
+import { RHYME_MIN, VOWELS, countSyllables, encodeKey, looksSameRoot, markStress, rhymeKey, tailSimilarity } from "./phonetics";
 import type { Pronunciation, Definitions, Forms, GenCat, LocalSynDict, Phrases, RhymeEntry, ShardInfo, StressVariant, StringList, Synonyms, Translations } from "./dict";
 import type { RhymeDict } from "./dict";
 import type { RhymesSettings } from "./main";
@@ -63,6 +63,77 @@ const lexLabels = () => [t("lexBase"), t("lexDaily"), t("lexFreq"), t("lexCommon
  */
 const clausulaOf = (word: string, s: number) => countSyllables(word.slice(s));
 const clausula = (e: RhymeEntry) => clausulaOf(e.word, e.s);
+/** Закрытый ударный слог: у «кра́сный» это «крас», чтобы слева нашлись «алмаз» и «рас». */
+function stressedClosedSyllable(word: string, s: number) {
+  if (s < 0)
+    return null;
+  let start = s;
+  while (start > 0 && !VOWELS.includes(word[start - 1]))
+    start--;
+  let next = s + 1;
+  while (next < word.length && !VOWELS.includes(word[next]))
+    next++;
+  if (next >= word.length)
+    return null;
+  const coda = word.slice(s + 1, next);
+  if (coda.length < 2)
+    return null;
+  const kept = coda.slice(0, -1);
+  if (!kept)
+    return null;
+  return { text: word.slice(start, s + 1) + kept, stress: s - start };
+}
+const SONORANTS = "лмнрй";
+/** Границы ударного слога: у «хитрый» это «хит», у «чел» — «чел». */
+function stressedSyllable(word: string, s: number) {
+  if (s < 0)
+    return null;
+  let start = s;
+  while (start > 0 && !VOWELS.includes(word[start - 1]))
+    start--;
+  let next = s + 1;
+  while (next < word.length && !VOWELS.includes(word[next]))
+    next++;
+  return { start, next, coda: word.slice(s + 1, next), text: word.slice(start, next) };
+}
+/** Открытый ударный слог: у «хитрый» кластер «тр» уходит в следующий слог, остаётся «хи» для «грехи». */
+function stressedOpenSyllable(word: string, s: number) {
+  const syl = stressedSyllable(word, s);
+  if (!syl || syl.next >= word.length || syl.coda.length < 2 || !/[рл]$/.test(syl.coda))
+    return null;
+  return { text: word.slice(syl.start, s + 1), stress: s - syl.start };
+}
+/** Соседние слоги с другим сонорным: «чел» даёт «чем», чтобы справа нашлось «ничем». */
+function stressedSonorantSwaps(word: string, s: number) {
+  const syl = stressedSyllable(word, s);
+  if (!syl || syl.next < word.length || syl.coda.length !== 1 || !SONORANTS.includes(syl.coda))
+    return [];
+  const out: { text: string; stress: number }[] = [];
+  for (const c of SONORANTS) {
+    if (c === syl.coda)
+      continue;
+    out.push({ text: word.slice(0, s + 1) + c, stress: s });
+  }
+  return out;
+}
+/** В каждой группе слогов близкие рифмы встают после первых точных, иначе «грехи» тонет среди «бронхит». */
+function liftNearRhymes(rhymes: RhymeEntry[], near: Set<string>, head = 16) {
+  if (!near.size)
+    return rhymes;
+  const groups = new Map<number, { base: RhymeEntry[]; lift: RhymeEntry[] }>();
+  for (const e of rhymes) {
+    let group = groups.get(e.syl);
+    if (!group) {
+      group = { base: [], lift: [] };
+      groups.set(e.syl, group);
+    }
+    (near.has(e.word) ? group.lift : group.base).push(e);
+  }
+  const out: RhymeEntry[] = [];
+  for (const group of groups.values())
+    out.push(...group.base.slice(0, head), ...group.lift, ...group.base.slice(head));
+  return out;
+}
 /**
  * Название шарда. Перечислено вручную, а не собрано из ключа: t() принимает только
  * существующие ключи, и склеенный ключ такой проверки не проходит. Таблица строится
@@ -217,6 +288,14 @@ const RhymesView = class extends ItemView {
   word: string;
   query = ""; // полное выделение; словарные разделы по-прежнему работают с последним словом
   parts: Part[] = [];
+  multiPick: [string, string] = ["", ""];
+  multiPickStress: [number, number] = [-1, -1];
+  multiColShown: [number, number] = [PAGE, PAGE];
+  multiSameSyl = true;
+  multiDictBox: HTMLElement | null = null;
+  multiPhraseHits: { text: string; label: string; score: number }[] | null = null;
+  multiPhraseEmpty = "";
+  multiPaintCols: (() => void) | null = null;
   variants: StressVariant[];
   stress: number | null; // индекс ударной гласной (словарный или ручной)
   all: RhymeEntry[];
@@ -286,6 +365,7 @@ const RhymesView = class extends ItemView {
   genCount: number;
   genWords: string[];
   genHost: HTMLElement | null;
+  genDefs: Map<string, string[]>;
   genBag: string[];
   genBagPos: number;
   genBagKey: string;
@@ -383,6 +463,7 @@ const RhymesView = class extends ItemView {
     this.genCount = 1;
     this.genWords = [];
     this.genHost = null;
+    this.genDefs = new Map();
     // «мешок без повторов»: перемешанный пул, курсор и ключ выбранных категорий+слоёв
     this.genBag = [];
     this.genBagPos = 0;
@@ -507,6 +588,9 @@ const RhymesView = class extends ItemView {
     this.query = query;
     this.word = stripStress(query.split(" ").pop());
     this.parts = [];
+    this.multiPick = ["", ""];
+    this.multiPickStress = [-1, -1];
+    this.multiColShown = [PAGE, PAGE];
     if (query.includes(" ")) this.tab = "multi";
     this.inputEl.value = this.query;
     this.updateClear();
@@ -1572,16 +1656,56 @@ const RhymesView = class extends ItemView {
     if (missing) return status.setText(t("multiMissing") + "«" + missing.word + "»");
     if (countSyllables(this.query) < 2) return status.setText(t("multiShort"));
     if (!this.parts.some(p => p.stress >= 0)) return status.setText(t("multiStress"));
-    status.setText(t("multiLoading"));
+    status.remove();
+    this.multiDictBox = host.createDiv({ cls: "rr-multi-dict" });
+    this.multiPhraseHits = null;
+    this.multiPhraseEmpty = "";
+    this.paintMultiPhrases();
+    this.renderMultiBuild(host);
     const seq = this.loadSeq;
     const index = await this.plugin.dict.multiIndex();
     if (seq !== this.loadSeq || this.resultsHost !== host) return;
-    if (!index.size) return status.setText(t("multiNone"));
-    const matches = findPhrases(index, this.parts);
-    if (!matches.length) return status.setText(t("multiEmpty"));
-    status.remove();
-    host.createDiv({ cls: "rr-count", text: t("multiCount") + " · " + matches.length });
-    const list = host.createDiv({ cls: "rr-list" });
+    if (!index.size) {
+      this.multiPhraseHits = [];
+      this.multiPhraseEmpty = t("multiNone");
+      this.paintMultiPhrases();
+      return;
+    }
+    this.multiPhraseHits = findPhrases(index, this.parts);
+    this.multiPhraseEmpty = "";
+    this.shown = PAGE;
+    this.paintMultiPhrases();
+  }
+  /** Фраза проходит слой лексики, если каждое известное словарю слово не реже выбранного слоя. */
+  multiPhraseLexOk(text: string) {
+    return text.split(" ").every((word) => {
+      const variants = this.plugin.dict.lookup(word);
+      if (!variants?.length)
+        return true;
+      const f = Math.max(...variants.map((v) => v.f));
+      return lexCat(f) < this.plugin.settings.lexLevel;
+    });
+  }
+  paintMultiPhrases() {
+    const dictBox = this.multiDictBox;
+    if (!dictBox)
+      return;
+    dictBox.empty();
+    if (this.multiPhraseEmpty) {
+      dictBox.createDiv({ cls: "rr-status", text: this.multiPhraseEmpty });
+      return;
+    }
+    if (!this.multiPhraseHits) {
+      dictBox.createDiv({ cls: "rr-status", text: t("multiLoading") });
+      return;
+    }
+    const matches = this.multiPhraseHits.filter((hit) => this.multiPhraseLexOk(hit.text));
+    if (!matches.length) {
+      dictBox.createDiv({ cls: "rr-status", text: t("multiEmpty") });
+      return;
+    }
+    dictBox.createDiv({ cls: "rr-multi-count", text: t("multiCount") + " · " + matches.length });
+    const list = dictBox.createDiv({ cls: "rr-list" });
     const hint = t("chipHint");
     const append = (from: number) => {
       for (const hit of matches.slice(from, this.shown)) {
@@ -1589,8 +1713,9 @@ const RhymesView = class extends ItemView {
         chip.title = hint;
         this.attachWordActions(chip, hit.text);
       }
-      if (matches.length <= this.shown) return;
-      const more = host.createEl("button", { cls: "rr-more", text: t("showMore") + " (" + (matches.length - this.shown) + ")" });
+      if (matches.length <= this.shown)
+        return;
+      const more = dictBox.createEl("button", { cls: "rr-more", text: t("showMore") + " (" + (matches.length - this.shown) + ")" });
       more.addEventListener("click", () => {
         more.remove();
         const start = this.shown;
@@ -1599,6 +1724,316 @@ const RhymesView = class extends ItemView {
       });
     };
     append(0);
+  }
+  refreshMultiLex() {
+    this.shown = PAGE;
+    this.multiColShown = [PAGE, PAGE];
+    this.paintMultiPhrases();
+    this.multiPaintCols?.();
+  }
+  /** Два столбца рифм: взгляд цепляется за слово слева и ищет пару справа. */
+  renderMultiBuild(host: HTMLElement) {
+    const slots = this.multiSlots();
+    if (slots.length < 2)
+      return;
+    const box = host.createDiv({ cls: "rr-multi-build" });
+    box.createDiv({ cls: "rr-multi-title", text: t("multiBuild") });
+    const tools = box.createDiv({ cls: "rr-multi-tools" });
+    const sylBtn = tools.createEl("button", {
+      cls: "rr-fbtn rr-multi-syl",
+      type: "button",
+      text: this.multiSameSyl ? t("multiSameSyl") : t("multiAnySyl")
+    });
+    this.renderLexScale(tools, () => this.refreshMultiLex());
+    const pair = box.createDiv({ cls: "rr-multi-pair" });
+    const cols = box.createDiv({ cls: "rr-multi-cols" });
+    const paintCols = () => {
+      cols.empty();
+      this.multiKeepPicks(slots);
+      slots.forEach((part, n) => this.renderMultiCol(cols, part, n as 0 | 1, pair, paintCols));
+      this.paintMultiPair(pair);
+    };
+    this.multiPaintCols = paintCols;
+    sylBtn.addEventListener("click", () => {
+      this.multiSameSyl = !this.multiSameSyl;
+      this.multiColShown = [PAGE, PAGE];
+      sylBtn.setText(this.multiSameSyl ? t("multiSameSyl") : t("multiAnySyl"));
+      paintCols();
+    });
+    paintCols();
+  }
+  multiSlots() {
+    const stressed = this.parts.filter((p) => p.stress >= 0);
+    if (stressed.length >= 2)
+      return [stressed[0], stressed[stressed.length - 1]];
+    return stressed;
+  }
+  multiKeepPicks(slots: Part[]) {
+    slots.forEach((part, n) => {
+      if (!this.multiPick[n]) return;
+      if (!this.multiColWords(part, n as 0 | 1).some((e) => e.word === this.multiPick[n])) {
+        this.multiPick[n] = "";
+        this.multiPickStress[n] = -1;
+      }
+    });
+  }
+  multiPhraseSyl() {
+    return this.parts.reduce((n, p) => n + countSyllables(p.word), 0);
+  }
+  multiRightTargetSyl() {
+    const slots = this.multiSlots();
+    const rightSelf = countSyllables(slots[1].word);
+    if (!this.multiPick[0])
+      return rightSelf;
+    const leftSyl = countSyllables(this.multiPick[0]);
+    return Math.max(leftSyl === 1 ? 2 : leftSyl, rightSelf);
+  }
+  /** В словаре «пошел» и «отвел» записаны через е, а звучат как «пошёл» и «отвёл». */
+  multiSpokenYo(word: string, stress: number) {
+    if (stress < 0 || word[stress] !== "е")
+      return word;
+    if (stress === word.length - 2 && /(?:шел|чел|жег|нес|вел)$/.test(word))
+      return word.slice(0, stress) + "ё" + word.slice(stress + 1);
+    return word;
+  }
+  multiFitsQuery(query: Part, word: string, stress: number) {
+    const q = rhymeKey(query.word, query.stress as number);
+    const c = rhymeKey(word, stress);
+    if (!q.key || !c.key)
+      return false;
+    return tailSimilarity(encodeKey(q.key), encodeKey(c.key)) >= RHYME_MIN;
+  }
+  /** Рифмы к слову с восстановленной ё: «пошёл» остаётся у «чёл», «хотел» — у «чел». */
+  multiRhymes(part: Part) {
+    const dict = this.plugin.dict;
+    const forms = [part.word];
+    if (part.word.includes("ё"))
+      forms.push(part.word.replace(/ё/g, "е"));
+    const seen = new Set<string>([part.word, part.word.replace(/ё/g, "е")]);
+    const out: RhymeEntry[] = [];
+    for (const form of forms) {
+      for (const e of dict.soundsFor(form, part.stress as number).rhymes) {
+        const word = this.multiSpokenYo(e.word, e.s);
+        if (seen.has(word) || seen.has(e.word))
+          continue;
+        if (word !== e.word && !this.multiFitsQuery(part, word, e.s))
+          continue;
+        if (word === e.word && form !== part.word && !this.multiFitsQuery(part, word, e.s))
+          continue;
+        seen.add(word);
+        seen.add(e.word);
+        out.push(word === e.word ? e : { ...e, word });
+      }
+    }
+    out.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (b.exact ? 1 : 0) - (a.exact ? 1 : 0) || (b.rank ?? b.f) - (a.rank ?? a.f));
+    return out;
+  }
+  multiCollectRhymes(part: Part, seen: Set<string>, out: RhymeEntry[]) {
+    for (const e of this.multiRhymes(part)) {
+      if (seen.has(e.word))
+        continue;
+      seen.add(e.word);
+      out.push(e);
+    }
+  }
+  multiLeftRhymes(part: Part) {
+    const selfClausula = clausulaOf(part.word, part.stress as number);
+    const seen = new Set<string>([part.word]);
+    const out: RhymeEntry[] = [];
+    const stem = stressedClosedSyllable(part.word, part.stress as number);
+    if (stem)
+      this.multiCollectRhymes({ word: stem.text, stress: stem.stress }, seen, out);
+    const open = stressedOpenSyllable(part.word, part.stress as number);
+    if (open)
+      this.multiCollectRhymes({ word: open.text, stress: open.stress }, seen, out);
+    for (const e of this.multiRhymes(part)) {
+      if (seen.has(e.word) || clausula(e) !== selfClausula)
+        continue;
+      seen.add(e.word);
+      out.push(e);
+    }
+    return out;
+  }
+  multiLeftNear(part: Part) {
+    const open = stressedOpenSyllable(part.word, part.stress as number);
+    const near = new Set<string>();
+    if (!open)
+      return near;
+    const exact = new Set<string>([part.word]);
+    const stem = stressedClosedSyllable(part.word, part.stress as number);
+    if (stem) {
+      for (const e of this.multiRhymes({ word: stem.text, stress: stem.stress }))
+        exact.add(e.word);
+    }
+    for (const e of this.multiRhymes(part))
+      exact.add(e.word);
+    for (const e of this.multiRhymes({ word: open.text, stress: open.stress })) {
+      if (!exact.has(e.word))
+        near.add(e.word);
+    }
+    return near;
+  }
+  multiRightRhymes(part: Part) {
+    const seen = new Set<string>([part.word, part.word.replace(/ё/g, "е")]);
+    const out: RhymeEntry[] = [];
+    this.multiCollectRhymes(part, seen, out);
+    for (const swap of stressedSonorantSwaps(part.word, part.stress as number)) {
+      for (const e of this.multiRhymes({ word: swap.text, stress: swap.stress })) {
+        const syl = stressedSyllable(e.word, e.s);
+        if (seen.has(e.word) || !syl || syl.text !== swap.text)
+          continue;
+        seen.add(e.word);
+        out.push(e);
+      }
+    }
+    return out;
+  }
+  multiRightNear(part: Part) {
+    const near = new Set<string>();
+    const exact = new Set(this.multiRhymes(part).map((e) => e.word));
+    for (const e of this.multiRightRhymes(part)) {
+      if (!exact.has(e.word))
+        near.add(e.word);
+    }
+    return near;
+  }
+  multiColWords(part: Part, n: 0 | 1) {
+    const dict = this.plugin.dict;
+    const variant = dict.lookup(part.word)?.find((v) => v.s === part.stress);
+    const self: RhymeEntry = {
+      word: part.word,
+      s: part.stress as number,
+      f: variant?.f ?? 0,
+      p: variant?.p ?? "",
+      syl: countSyllables(part.word),
+      exact: true
+    };
+    const source = n === 0 ? this.multiLeftRhymes(part) : this.multiRightRhymes(part);
+    const rhymes = source.filter((e) => {
+      if (lexCat(e.f) >= this.plugin.settings.lexLevel)
+        return false;
+      if (!this.multiSameSyl)
+        return true;
+      if (n === 0)
+        return true;
+      if (!this.multiPick[0])
+        return Math.abs(e.syl - self.syl) <= 1;
+      return Math.abs(e.syl - this.multiRightTargetSyl()) <= 1;
+    });
+    const lifted = liftNearRhymes(rhymes, n === 0 ? this.multiLeftNear(part) : this.multiRightNear(part));
+    const target = n === 0 ? self.syl : this.multiRightTargetSyl();
+    lifted.sort((a, b) => Math.abs(a.syl - target) - Math.abs(b.syl - target));
+    return [self, ...lifted.filter((e) => e.word !== self.word)];
+  }
+  multiSylLabel(n: number) {
+    if (n === 1)
+      return t("multiSyl1");
+    if (n >= 2 && n <= 4)
+      return n + t("multiSyl234");
+    return n + t("multiSyl5");
+  }
+  renderMultiCol(host: HTMLElement, part: Part, n: 0 | 1, pair: HTMLElement, paintCols: () => void) {
+    const col = host.createDiv({ cls: "rr-multi-col" });
+    const words = this.multiColWords(part, n);
+    const target = n === 0 ? countSyllables(part.word) : this.multiRightTargetSyl();
+    col.createDiv({
+      cls: "rr-multi-col-head",
+      text: markStress(part.word, part.stress as number) + " · " + this.multiSylLabel(target) + " · " + words.length
+    });
+    const list = col.createDiv({ cls: "rr-multi-col-list" });
+    const hint = t("multiPickHint");
+    const paint = () => {
+      list.empty();
+      const groups = new Map<number, RhymeEntry[]>();
+      for (const e of words) {
+        const bucket = groups.get(e.syl);
+        if (bucket)
+          bucket.push(e);
+        else
+          groups.set(e.syl, [e]);
+      }
+      const order = [...groups.keys()].sort((a, b) => Math.abs(a - target) - Math.abs(b - target) || a - b);
+      let hidden = 0;
+      for (const syl of order) {
+        const group = groups.get(syl)!;
+        list.createDiv({ cls: "rr-multi-syl-head", text: this.multiSylLabel(syl) });
+        for (const e of group.slice(0, this.multiColShown[n])) {
+          const lc = lexCat(e.f);
+          const chip = list.createSpan({
+            cls: `rr-chip rr-multi-word rr-lex${lc}` + (this.multiPick[n] === e.word ? " is-picked" : ""),
+            text: markStress(e.word, e.s)
+          });
+          chip.title = hint;
+          this.attachDrag(chip, e.word);
+          this.attachStashAction(chip, e.word);
+          chip.addEventListener("click", () => {
+            this.multiPick[n] = e.word;
+            this.multiPickStress[n] = e.s;
+            if (n === 0 && this.multiSameSyl) {
+              this.multiColShown[1] = PAGE;
+              paintCols();
+              return;
+            }
+            for (const other of list.querySelectorAll(".rr-multi-word"))
+              other.classList.toggle("is-picked", other === chip);
+            this.paintMultiPair(pair);
+          });
+          chip.addEventListener("dblclick", () => void this.showWord(e.word));
+        }
+        hidden += Math.max(0, group.length - this.multiColShown[n]);
+      }
+      if (!hidden)
+        return;
+      const more = list.createEl("button", {
+        cls: "rr-more",
+        text: t("showMore") + " (" + hidden + ")"
+      });
+      more.addEventListener("click", () => {
+        this.multiColShown[n] += PAGE_MORE;
+        paint();
+      });
+    };
+    paint();
+  }
+  multiAssembled(): Part[] | null {
+    const [left, right] = this.multiPick;
+    if (!left || !right)
+      return null;
+    const slots = this.multiSlots();
+    if (slots.length < 2)
+      return null;
+    const i0 = this.parts.indexOf(slots[0]);
+    const i1 = this.parts.lastIndexOf(slots[1]);
+    return [
+      { word: left, stress: this.multiPickStress[0] },
+      ...this.parts.slice(i0 + 1, i1),
+      { word: right, stress: this.multiPickStress[1] }
+    ];
+  }
+  paintMultiPair(pair: HTMLElement) {
+    pair.empty();
+    const assembled = this.multiAssembled();
+    if (!assembled) {
+      pair.setText(t("multiPairEmpty"));
+      pair.removeClass("is-ready");
+      pair.removeClass("is-rhyme");
+      pair.removeClass("is-miss");
+      return;
+    }
+    pair.addClass("is-ready");
+    const text = assembled.map((p) => p.word).join(" ");
+    const label = assembled.map((p) => markStress(p.word, p.stress ?? -1)).join(" ");
+    const chip = pair.createSpan({ cls: "rr-chip", text: label });
+    chip.title = t("chipHint");
+    this.attachWordActions(chip, text);
+    const scored = scorePhrase(this.parts, assembled);
+    const reason = scored.reason === "ok" ? t("multiScoreOk")
+      : scored.reason === "sound" ? t("multiScoreSound")
+      : scored.reason === "ending" ? t("multiScoreEnding")
+      : t("multiScoreMeter");
+    pair.createDiv({ cls: "rr-multi-score", text: reason });
+    pair.toggleClass("is-rhyme", scored.ok);
+    pair.toggleClass("is-miss", !scored.ok);
   }
   /** Шкалу и флажки оставляем в DOM при пересчёте, чтобы не терять перетаскивание и фокус. */
   renderSoundResults() {
@@ -2584,9 +3019,74 @@ const RhymesView = class extends ItemView {
       return;
     }
     const list = host.createDiv({ cls: "rr-gen-words" });
-    for (const w of this.genWords)
-      list.createDiv({ cls: "rr-gen-word", text: w });
-    host.createDiv({ cls: "rr-gen-hint", text: t("genTapHint") });
+    for (const w of this.genWords) {
+      const item = list.createDiv({ cls: "rr-gen-item" });
+      const wordEl = item.createDiv({ cls: "rr-gen-word", text: w });
+      wordEl.title = t("genWordHint");
+      wordEl.addEventListener("click", (e: MouseEvent) => {
+        e.stopPropagation();
+        const open = item.querySelector(".rr-gen-def");
+        if (open)
+          open.remove();
+        this.copyWord(stripStress(w));
+      });
+      wordEl.addEventListener("contextmenu", (e: MouseEvent) => {
+        if (e.button !== 2)
+          return;
+        e.preventDefault();
+        e.stopPropagation();
+        void this.toggleGenMeaning(item, w);
+      });
+    }
+    host.createDiv({ cls: "rr-gen-hint", text: t("genTapHint") + " \xB7 " + t("genWordHint") });
+  }
+  genGlosses(defs: Definitions | null) {
+    if (!defs)
+      return [];
+    const out: string[] = [];
+    for (const group of defs.groups) {
+      for (const sense of group.senses) {
+        if (!sense.gloss)
+          continue;
+        out.push((group.pos ? group.pos + " \u2014 " : "") + sense.gloss);
+        if (out.length >= 3)
+          return out;
+      }
+    }
+    return out;
+  }
+  async toggleGenMeaning(item: HTMLElement, word: string) {
+    const open = item.querySelector(".rr-gen-def");
+    if (open) {
+      open.remove();
+      return;
+    }
+    const box = item.createDiv({ cls: "rr-gen-def", text: t("defsLoading") });
+    const dict = this.plugin.dict;
+    if (!dict.heavyReady()) {
+      if (dict.heavyStatus === "error") {
+        box.setText(t("defsFailed"));
+        return;
+      }
+      await dict.loadHeavy();
+      if (!item.isShown() || !box.isShown())
+        return;
+    }
+    const key = stripStress(word);
+    let glosses = this.genDefs.get(key);
+    if (!glosses) {
+      glosses = this.genGlosses(await dict.definitionsFor(key));
+      this.genDefs.set(key, glosses);
+    }
+    if (!item.isShown() || !box.isShown())
+      return;
+    box.empty();
+    if (glosses.length === 0) {
+      box.setText(t("genDefMissing"));
+      return;
+    }
+    for (const gloss of glosses)
+      box.createDiv({ cls: "rr-gen-gloss", text: gloss });
   }
 };
 

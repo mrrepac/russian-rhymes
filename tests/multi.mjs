@@ -2,7 +2,7 @@
 import { strict as assert } from "node:assert";
 import { bundle, diskAdapter, fakeApp, installFileFetch } from "./harness.mjs";
 installFileFetch();
-const { RhymeDict, RhymesView, RussianRhymesPlugin, multi } = bundle;
+const { RhymeDict, RhymesView, RussianRhymesPlugin, multi, phonetics } = bundle;
 const app = fakeApp(diskAdapter(process.env.RR_DICT || process.cwd()));
 const dict = new RhymeDict(app, "");
 await dict.load();
@@ -16,7 +16,8 @@ assert.equal(multi.parseQuery("ни рыба ни мясо"), "ни рыба н�
 const view = new RhymesView({}, {
   settings: plugin.settings, dict, getUserStress: () => undefined,
   setUserStress: () => assert.fail("Не менять словарное ударение"),
-  getEditor: () => null
+  getEditor: () => null,
+  saveSettings: async () => {}
 });
 await view.onOpen();
 await view.showWord(selection, "rhymes");
@@ -33,7 +34,31 @@ assert(search("сгущать краски").slice(0, 4).includes("срубат�
 assert(search("белый шум").includes("тесный круг"));
 assert(search("пистолет").includes("без проблем"));
 assert(search("дальний свет").every(w => !w.endsWith(" свет")));
-const chip = view.bodyEl.byClass("rr-chip").find(c => c.text === "ра́нний снег");
+const results = view.bodyEl.byClass("rr-results")[0];
+const dictBox = results.byClass("rr-multi-dict")[0];
+const build = results.byClass("rr-multi-build")[0];
+assert(results.children.indexOf(dictBox) < results.children.indexOf(build));
+const cols = view.bodyEl.byClass("rr-multi-col");
+assert.equal(cols.length, 2);
+assert.equal(view.bodyEl.byClass("rr-multi-title")[0].text, "Конструктор рифм");
+assert(view.bodyEl.byClass("rr-multi-build")[0].children[0].classes.has("rr-multi-title"));
+assert(cols[0].byClass("rr-multi-word").some(c => c.text === "да́льний" || c.text.startsWith("да́льн")));
+assert(cols[1].byClass("rr-multi-word").some(c => c.text === "свет" || c.text.includes("снег") || c.text.includes("след")));
+assert(cols[0].byClass("rr-multi-word").some(c => phonetics.countSyllables(c.text.replace("\u0301", "")) === 2));
+assert(cols[1].byClass("rr-multi-word").some(c => phonetics.countSyllables(c.text.replace("\u0301", "")) === 1));
+assert(cols[1].byClass("rr-multi-word").some(c => phonetics.countSyllables(c.text.replace("\u0301", "")) === 2));
+assert(view.bodyEl.byClass("rr-multi-pair").length);
+assert(multi.scorePhrase(
+  multi.readPhrase(dict, "дальний свет", () => undefined),
+  multi.readPhrase(dict, "ранний снег", () => undefined)
+).ok);
+const leftPick = cols[0].byClass("rr-multi-word")[0];
+leftPick.fire("click", {});
+const rightPick = view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word")[0];
+rightPick.fire("click", {});
+assert(view.bodyEl.byClass("rr-multi-pair")[0].text.includes(" "));
+assert(view.bodyEl.byClass("rr-multi-score").length);
+const chip = view.bodyEl.byClass("rr-list")[0].byClass("rr-chip").find(c => c.text === "ра́нний снег");
 assert(chip);
 let copied = "";
 view.writeClipboard = async w => { copied = w; return true; };
@@ -44,6 +69,56 @@ assert.deepEqual(view.stash, ["ранний снег"]);
 view.bodyEl.byClass("rr-vowel")[1].fire("click");
 assert.equal(view.parts[0].stress, 5);
 assert.equal(view.parts[1].stress, 2);
+await view.showWord("дальний свет");
+await dict.multiIndex();
+assert(view.bodyEl.byClass("rr-multi-build")[0].byClass("rr-lex-slider").length);
+const lexBefore = view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word").length;
+const phraseBefore = view.bodyEl.byClass("rr-multi-dict")[0].byClass("rr-chip").length;
+const lexSlider = view.bodyEl.byClass("rr-lex-slider")[0];
+lexSlider.value = "1";
+lexSlider.fire("input");
+assert(plugin.settings.lexLevel === 1);
+assert(view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word").length < lexBefore);
+assert(view.bodyEl.byClass("rr-multi-dict")[0].byClass("rr-chip").length <= phraseBefore);
+lexSlider.value = "5";
+lexSlider.fire("input");
+assert(plugin.settings.lexLevel === 5);
+assert(view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word").length === lexBefore);
+await view.showWord("красный пёс");
+await dict.multiIndex();
+const dogLeft = view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word");
+assert(dogLeft.some(c => c.text.replace("\u0301", "") === "алмаз"));
+assert(dogLeft.some(c => c.text.replace("\u0301", "") === "рас"));
+assert(dogLeft.some(c => c.text.replace("\u0301", "") === "гондурас"));
+assert(view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word").some(c => /прин[её]с/.test(c.text.replace("\u0301", ""))));
+dogLeft.find(c => c.text.replace("\u0301", "") === "рас").fire("click", {});
+assert(phonetics.countSyllables(view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word")[0].text.replace("\u0301", "")) === 2);
+assert(view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word").some(c => /прин[её]с/.test(c.text.replace("\u0301", ""))));
+view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word").find(c => c.text.replace("\u0301", "") === "затряс").fire("click", {});
+assert(view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-col-head")[0].text.includes("2"));
+assert(view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word").some(c => c.text.replace("\u0301", "") === "колхоз"));
+assert(phonetics.countSyllables(view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word")[0].text.replace("\u0301", "")) === 2);
+await view.showWord("хитрый чёл");
+await dict.multiIndex();
+view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word").find(c => c.text.replace("\u0301", "") === "бронхит").fire("click", {});
+const chelYoRight = view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word").map(c => c.text.replace("\u0301", ""));
+assert(chelYoRight.some(w => w === "пошёл" || w === "вошёл" || w === "козёл"));
+assert(!chelYoRight.some(w => w === "пошел" || w === "вошел" || w === "хотел" || w === "хотёл"));
+await view.showWord("хитрый чел");
+await dict.multiIndex();
+view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word").find(c => c.text.replace("\u0301", "") === "бронхит").fire("click", {});
+const chelRight = view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word").map(c => c.text.replace("\u0301", ""));
+assert(chelRight.includes("хотел"));
+assert(!chelRight.some(w => w === "пошёл" || w === "вошёл" || w === "зашёл" || w === "нашёл" || w === "пошел" || w === "вошел" || w === "зашел" || w === "нашел"));
+await view.showWord("хитрый чел");
+await dict.multiIndex();
+const hitLeft = view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word").map(c => c.text.replace("\u0301", ""));
+assert(hitLeft.includes("бронхит"));
+assert(hitLeft.includes("грехи"));
+view.bodyEl.byClass("rr-multi-col")[0].byClass("rr-multi-word").find(c => c.text.replace("\u0301", "") === "грехи").fire("click", {});
+const hitRight = view.bodyEl.byClass("rr-multi-col")[1].byClass("rr-multi-word").map(c => c.text.replace("\u0301", ""));
+assert(hitRight.includes("ничем"));
+assert(hitRight.includes("хотел"));
 await view.showWord("сгущать краски");
 assert.equal(view.tab, "multi");
 view.bodyEl.byClass("rr-bigtab")[0].fire("click");

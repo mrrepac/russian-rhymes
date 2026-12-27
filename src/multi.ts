@@ -159,3 +159,29 @@ export function findPhrases(index: PhraseIndex, parts: Part[]) {
   hits.sort((a, b) => b.score - a.score);
   return hits;
 }
+
+export type PhraseScore = {
+  score: number;
+  meter: number;
+  similarity: number;
+  ok: boolean;
+  reason: "ok" | "stress" | "ending" | "meter" | "sound";
+};
+
+/** Та же сверка, что у словарных фраз, но для пары, собранной вручную. */
+export function scorePhrase(query: Part[], candidate: Part[]): PhraseScore {
+  const fail = (reason: PhraseScore["reason"]): PhraseScore =>
+    ({ score: 0, meter: 0, similarity: 0, ok: false, reason });
+  if (query.some(p => p.stress === null) || candidate.some(p => p.stress === null))
+    return fail("stress");
+  const q = combine(query.map(sound));
+  const c = combine(candidate.map(sound));
+  const qKey = bucket(q.vowels), cKey = bucket(c.vowels);
+  if (!qKey || qKey !== cKey) return fail("ending");
+  const meter = rhythm(q.vowels, c.vowels);
+  const similarity = tailSimilarity(encodeKey(q.phones), encodeKey(c.phones));
+  const score = meter * 0.52 + similarity * 0.30 + tailSimilarity(ending(q), ending(c)) * 0.18;
+  if (meter < 0.68) return { score, meter, similarity, ok: false, reason: "meter" };
+  if (score < 0.69 || similarity < 0.34) return { score, meter, similarity, ok: false, reason: "sound" };
+  return { score, meter, similarity, ok: true, reason: "ok" };
+}
